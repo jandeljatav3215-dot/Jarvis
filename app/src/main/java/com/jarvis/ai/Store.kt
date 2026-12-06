@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 const val DEFAULT_MODEL = "claude-haiku-5-5"
+const val DEFAULT_GEMINI = "gemini-3.6-flash"
 const val GREETING = "नमस्ते सर, JARVIS सिस्टम ऑनलाइन है। बताइए, मैं आपकी क्या सहायता कर सकता हूँ?"
 
 data class Msg(val role: String, val text: String, val ts: Long = System.currentTimeMillis())
@@ -35,6 +36,24 @@ class Store(private val ctx: Context) {
         get() = secure?.getString("api_key", "") ?: ""
         set(v) {
             secure?.edit()?.putString("api_key", v.trim())?.apply()
+        }
+
+    var geminiKey: String
+        get() = secure?.getString("gemini_key", "") ?: ""
+        set(v) {
+            secure?.edit()?.putString("gemini_key", v.trim())?.apply()
+        }
+
+    var provider: String
+        get() = p.getString("provider", "gemini") ?: "gemini"
+        set(v) {
+            p.edit().putString("provider", v).apply()
+        }
+
+    var geminiModel: String
+        get() = p.getString("gemini_model", DEFAULT_GEMINI) ?: DEFAULT_GEMINI
+        set(v) {
+            p.edit().putString("gemini_model", v.trim().ifEmpty { DEFAULT_GEMINI }).apply()
         }
 
     var model: String

@@ -198,8 +198,11 @@ fun JarvisScreen() {
 @Composable
 fun SettingsDialog(onClose: () -> Unit) {
     val s = Jarvis.store
+    var provider by remember { mutableStateOf(s.provider) }
     var key by remember { mutableStateOf(s.apiKey) }
+    var gkey by remember { mutableStateOf(s.geminiKey) }
     var model by remember { mutableStateOf(s.model) }
+    var gmodel by remember { mutableStateOf(s.geminiModel) }
     var auto by remember { mutableStateOf(s.autoSpeak) }
     var note by remember { mutableStateOf("") }
     AlertDialog(
@@ -207,10 +210,22 @@ fun SettingsDialog(onClose: () -> Unit) {
         title = { Text("सेटिंग्स") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(key, { key = it }, label = { Text("Claude API Key") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (provider == "gemini") Button(onClick = {}) { Text("Gemini") }
+                    else OutlinedButton(onClick = { provider = "gemini" }) { Text("Gemini") }
+                    if (provider == "claude") Button(onClick = {}) { Text("Claude") }
+                    else OutlinedButton(onClick = { provider = "claude" }) { Text("Claude") }
+                }
+                if (provider == "gemini") {
+                    OutlinedTextField(gkey, { gkey = it }, label = { Text("Gemini API Key") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                } else {
+                    OutlinedTextField(key, { key = it }, label = { Text("Claude API Key") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                }
                 if (!s.secureAvailable) Text("चेतावनी: इस फ़ोन पर सुरक्षित स्टोरेज उपलब्ध नहीं, Key सेव नहीं होगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
-                OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
+                if (provider == "gemini") OutlinedTextField(gmodel, { gmodel = it }, label = { Text("मॉडल") }, singleLine = true)
+                else OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("उत्तर अपने-आप बोलें", Modifier.weight(1f))
                     Switch(auto, { auto = it })
@@ -225,7 +240,7 @@ fun SettingsDialog(onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { s.apiKey = key; s.model = model; s.autoSpeak = auto; onClose() }) { Text("सेव") }
+            TextButton(onClick = { s.provider = provider; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("बंद") } }
     )

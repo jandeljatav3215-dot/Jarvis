@@ -132,13 +132,19 @@ object Assistant {
         learned.entries.firstOrNull { it.key.length >= 4 && n.contains(it.key) }?.let { return Reply(it.value) }
 
         // ---- AI brain ----
-        val key = store.apiKey
+        val gem = store.provider == "gemini"
+        val key = if (gem) store.geminiKey else store.apiKey
         if (key.isBlank()) {
-            return Reply("सर, AI ब्रेन के लिए Claude API Key चाहिए। सेटिंग्स में जोड़िए। तब तक मैं समय, तारीख, ऐप खोलना, टॉर्च, टाइमर और सिखाए हुए उत्तर संभाल सकता हूँ।")
+            val which = if (gem) "Gemini" else "Claude"
+            return Reply("सर, AI ब्रेन के लिए $which API Key चाहिए। सेटिंग्स में जोड़िए। तब तक मैं समय, तारीख, ऐप खोलना, टॉर्च, टाइमर और सिखाए हुए उत्तर संभाल सकता हूँ।")
         }
         if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है। अभी मैं केवल ऑफ़लाइन कमांड संभाल सकता हूँ।")
         return try {
-            Reply(ClaudeClient.chat(key, store.model, systemPrompt(store), history.takeLast(12) + Msg("user", raw)))
+            val h = history.takeLast(12) + Msg("user", raw)
+            Reply(
+                if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
+                else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
+            )
         } catch (e: ClaudeException) {
             Reply(e.userMessage)
         }
