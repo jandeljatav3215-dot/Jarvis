@@ -32,17 +32,27 @@ class Store(private val ctx: Context) {
 
     val secureAvailable: Boolean get() = secure != null
 
-    var apiKey: String
-        get() = secure?.getString("api_key", "") ?: ""
-        set(v) {
-            secure?.edit()?.putString("api_key", v.trim())?.apply()
+    // Fallback: app-private storage when the device cannot do encrypted storage.
+    private fun getKey(name: String): String =
+        (secure?.getString(name, "") ?: "").ifEmpty { p.getString("fb_$name", "") ?: "" }
+
+    private fun putKey(name: String, v: String) {
+        val ok = try {
+            secure?.edit()?.putString(name, v.trim())?.commit() == true
+        } catch (e: Exception) {
+            false
         }
+        if (ok) p.edit().remove("fb_$name").apply()
+        else p.edit().putString("fb_$name", v.trim()).apply()
+    }
+
+    var apiKey: String
+        get() = getKey("api_key")
+        set(v) = putKey("api_key", v)
 
     var geminiKey: String
-        get() = secure?.getString("gemini_key", "") ?: ""
-        set(v) {
-            secure?.edit()?.putString("gemini_key", v.trim())?.apply()
-        }
+        get() = getKey("gemini_key")
+        set(v) = putKey("gemini_key", v)
 
     var provider: String
         get() = p.getString("provider", "gemini") ?: "gemini"

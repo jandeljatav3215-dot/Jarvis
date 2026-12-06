@@ -245,7 +245,7 @@ fun SettingsDialog(onClose: () -> Unit) {
                     OutlinedTextField(key, { key = it }, label = { Text("Claude API Key") },
                         visualTransformation = PasswordVisualTransformation(), singleLine = true)
                 }
-                if (!s.secureAvailable) Text("चेतावनी: इस फ़ोन पर सुरक्षित स्टोरेज उपलब्ध नहीं, Key सेव नहीं होगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
+                if (!s.secureAvailable) Text("सूचना: इस फ़ोन पर एन्क्रिप्टेड स्टोरेज नहीं चला, Key ऐप के निजी स्टोरेज में रखी जाएगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
                 if (provider == "gemini") OutlinedTextField(gmodel, { gmodel = it }, label = { Text("मॉडल") }, singleLine = true)
                 else OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
