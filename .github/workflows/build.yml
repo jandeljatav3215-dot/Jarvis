@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,7 +17,10 @@ jobs:
         with:
           gradle-version: 8.10.2
       - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: JarvisAI-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-AI.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest JARVIS-AI.apk --title "JARVIS AI APK" --notes "Debug APK" --target ${{ github.sha }}
