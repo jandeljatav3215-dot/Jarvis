@@ -1,0 +1,117 @@
+package com.jarvis.ai
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val DEFAULT_MODEL = "claude-haiku-5-5"
+const val GREETING = "नमस्ते सर, JARVIS सिस्टम ऑनलाइन है। बताइए, मैं आपकी क्या सहायता कर सकता हूँ?"
+
+data class Msg(val role: String, val text: String, val ts: Long = System.currentTimeMillis())
+
+/** Local memory: history, preferences, learned answers, facts. API key lives in encrypted storage. */
+class Store(private val ctx: Context) {
+    private val p: SharedPreferences = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+
+    private val secure: SharedPreferences? by lazy {
+        try {
+            val mk = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            EncryptedSharedPreferences.create(
+                ctx, "jarvis_secure", mk,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    val secureAvailable: Boolean get() = secure != null
+
+    var apiKey: String
+        get() = secure?.getString("api_key", "") ?: ""
+        set(v) {
+            secure?.edit()?.putString("api_key", v.trim())?.apply()
+        }
+
+    var model: String
+        get() = p.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(v) {
+            p.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
+        }
+
+    var autoSpeak: Boolean
+        get() = p.getBoolean("auto_speak", true)
+        set(v) {
+            p.edit().putBoolean("auto_speak", v).apply()
+        }
+
+    var wakeEnabled: Boolean
+        get() = p.getBoolean("wake", false)
+        set(v) {
+            p.edit().putBoolean("wake", v).apply()
+        }
+
+    // ---- history ----
+    fun loadMessages(): List<Msg> = try {
+        val arr = JSONArray(p.getString("history", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            Msg(o.getString("r"), o.getString("t"), o.optLong("ts"))
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun saveMessages(list: List<Msg>) {
+        val arr = JSONArray()
+        list.takeLast(200).forEach {
+            arr.put(JSONObject().put("r", it.role).put("t", it.text).put("ts", it.ts))
+        }
+        p.edit().putString("history", arr.toString()).apply()
+    }
+
+    fun clearHistory() {
+        p.edit().remove("history").apply()
+    }
+
+    // ---- taught answers ----
+    fun learned(): Map<String, String> = try {
+        val o = JSONObject(p.getString("learned", "{}"))
+        o.keys().asSequence().associateWith { o.getString(it) }
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    fun teach(question: String, answer: String) {
+        val o = JSONObject(p.getString("learned", "{}"))
+        o.put(norm(question), answer.trim())
+        p.edit().putString("learned", o.toString()).apply()
+    }
+
+    // ---- facts / preferences about the user ----
+    fun facts(): List<String> = try {
+        val a = JSONArray(p.getString("facts", "[]"))
+        (0 until a.length()).map { a.getString(it) }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun addFact(f: String) {
+        val list = (facts() + f.trim()).distinct().takeLast(50)
+        p.edit().putString("facts", JSONArray(list).toString()).apply()
+    }
+
+    fun clearMemory() {
+        p.edit().remove("learned").remove("facts").apply()
+    }
+
+    companion object {
+        /** Lowercase, strip punctuation, collapse spaces. */
+        fun norm(s: String): String =
+            s.lowercase().replace(Regex("[\\p{P}\\p{S}]"), " ").replace(Regex("\\s+"), " ").trim()
+    }
+}

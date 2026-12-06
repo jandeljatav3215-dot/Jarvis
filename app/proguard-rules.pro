@@ -1,0 +1,2 @@
+-keep class androidx.security.crypto.** { *; }
+-dontwarn com.google.errorprone.annotations.**
