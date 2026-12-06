@@ -91,7 +91,29 @@ fun JarvisScreen() {
     }
 
     fun startWake() {
-        ContextCompat.startForegroundService(ctx, Intent(ctx, JarvisService::class.java))
+        try {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, JarvisService::class.java))
+        } catch (e: Exception) {
+            wake = false
+            Jarvis.store.wakeEnabled = false
+            Jarvis.status.value = "वेक-वर्ड शुरू नहीं हो सका"
+        }
+    }
+
+    var crash by remember {
+        mutableStateOf(ctx.getSharedPreferences("jarvis", 0).getString("crash", null))
+    }
+    if (crash != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("पिछली बार ऐप क्रैश हुआ") },
+            text = { Text(crash!!, fontSize = 10.sp, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = {
+                    ctx.getSharedPreferences("jarvis", 0).edit().remove("crash").apply(); crash = null
+                }) { Text("ठीक है") }
+            }
+        )
     }
 
     fun send() {

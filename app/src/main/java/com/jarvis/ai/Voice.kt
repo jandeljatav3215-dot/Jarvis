@@ -49,10 +49,11 @@ class Voice(private val app: Context) {
     }
 
     fun speak(text: String, onDone: () -> Unit = {}) {
+        val doneCb = onDone
         val t = tts
         val clean = text.replace(Regex("[*#`_>]"), "").take(3500)
         if (!ttsReady || t == null || clean.isBlank()) {
-            main.post(onDone); return
+            main.post { doneCb() }; return
         }
         stopListening()
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -62,13 +63,13 @@ class Voice(private val app: Context) {
 
             override fun onDone(utteranceId: String?) {
                 speaking.value = false
-                main.post(onDone)
+                main.post { doneCb() }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 speaking.value = false
-                main.post(onDone)
+                main.post { doneCb() }
             }
         })
         t.speak(clean, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
@@ -95,6 +96,9 @@ class Voice(private val app: Context) {
         onFinal: (String) -> Unit,
         onError: (Int) -> Unit
     ) {
+        val partialCb = onPartial
+        val finalCb = onFinal
+        val errorCb = onError
         main.post {
             try {
                 rec?.destroy()
@@ -103,7 +107,7 @@ class Voice(private val app: Context) {
             rec = null
             if (!SpeechRecognizer.isRecognitionAvailable(app)) {
                 listening.value = false
-                onError(-1); return@post
+                errorCb(-1); return@post
             }
             stopSpeaking()
             val r = SpeechRecognizer.createSpeechRecognizer(app)
@@ -117,19 +121,19 @@ class Voice(private val app: Context) {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onPartialResults(partialResults: Bundle?) {
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.let(onPartial)
+                        ?.firstOrNull()?.let { partialCb(it) }
                 }
 
                 override fun onError(error: Int) {
                     finish(r)
-                    onError(error)
+                    errorCb(error)
                 }
 
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty()
                     finish(r)
-                    onFinal(text)
+                    finalCb(text)
                 }
             })
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
