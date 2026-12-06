@@ -30,7 +30,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -256,6 +258,6 @@ fun Orb(state: Int, modifier: Modifier = Modifier) {
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.rotateTo(
-    c: Offset, deg: Float, block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit
-) = androidx.compose.ui.graphics.drawscope.rotate(deg, c, block)
+private fun DrawScope.rotateTo(c: Offset, deg: Float, block: DrawScope.() -> Unit) {
+    rotate(degrees = deg, pivot = c, block = block)
+}
