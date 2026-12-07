@@ -174,7 +174,7 @@ fun JarvisScreen() {
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v3", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v4", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             Text("Hey Jarvis", color = CyanSoft, fontSize = 12.sp)
             Spacer(Modifier.width(6.dp))
             Switch(checked = wake, onCheckedChange = { on ->
@@ -240,6 +240,7 @@ fun SettingsDialog(onClose: () -> Unit) {
     var key by remember { mutableStateOf(s.apiKey) }
     var gkey by remember { mutableStateOf(s.geminiKey) }
     var model by remember { mutableStateOf(s.model) }
+    var pkey by remember { mutableStateOf(s.picoKey) }
     var gmodel by remember { mutableStateOf(s.geminiModel) }
     var auto by remember { mutableStateOf(s.autoSpeak) }
     var note by remember { mutableStateOf("") }
@@ -264,6 +265,9 @@ fun SettingsDialog(onClose: () -> Unit) {
                 if (!s.secureAvailable) Text("सूचना: इस फ़ोन पर एन्क्रिप्टेड स्टोरेज नहीं चला, Key ऐप के निजी स्टोरेज में रखी जाएगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
                 if (provider == "gemini") OutlinedTextField(gmodel, { gmodel = it }, label = { Text("मॉडल") }, singleLine = true)
                 else OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
+                OutlinedTextField(pkey, { pkey = it }, label = { Text("Picovoice Key (Hey Jarvis के लिए)") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                Text("वेक-वर्ड बदलने के बाद \"Hey Jarvis\" स्विच एक बार बंद करके फिर चालू कीजिए।", fontSize = 11.sp, color = CyanSoft)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("उत्तर अपने-आप बोलें", Modifier.weight(1f))
                     Switch(auto, { auto = it })
@@ -278,7 +282,7 @@ fun SettingsDialog(onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { s.provider = provider; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
+            TextButton(onClick = { s.provider = provider; s.picoKey = pkey; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("बंद") } }
     )

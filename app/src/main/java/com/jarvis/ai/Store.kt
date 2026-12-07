@@ -54,6 +54,10 @@ class Store(private val ctx: Context) {
         get() = getKey("gemini_key")
         set(v) = putKey("gemini_key", v)
 
+    var picoKey: String
+        get() = getKey("pico_key")
+        set(v) = putKey("pico_key", v)
+
     var provider: String
         get() = p.getString("provider", "gemini") ?: "gemini"
         set(v) {
