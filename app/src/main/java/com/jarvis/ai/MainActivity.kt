@@ -48,11 +48,22 @@ private val Panel = Color(0xFF0A1624)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        checkAssist(intent)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(primary = Cyan, background = Bg, surface = Panel, onSurface = Color.White)
             ) { JarvisScreen() }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        checkAssist(intent)
+    }
+
+    private fun checkAssist(i: Intent?) {
+        if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) Jarvis.autoListen.value = true
     }
 
     override fun onStart() { super.onStart(); Jarvis.appVisible = true }
@@ -136,6 +147,11 @@ fun JarvisScreen() {
                 onError = { c -> Jarvis.status.value = Voice.errorText(c) }
             )
         }
+    }
+
+    val auto by Jarvis.autoListen.collectAsState()
+    LaunchedEffect(auto) {
+        if (auto) { Jarvis.autoListen.value = false; listenNow() }
     }
 
     // resume wake service state on launch

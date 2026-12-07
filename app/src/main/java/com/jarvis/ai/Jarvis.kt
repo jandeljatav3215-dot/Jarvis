@@ -23,6 +23,7 @@ object Jarvis {
     val messages = MutableStateFlow<List<Msg>>(emptyList())
     val busy = MutableStateFlow(false)
     val status = MutableStateFlow("")
+    val autoListen = MutableStateFlow(false)
 
     @Volatile var appVisible = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

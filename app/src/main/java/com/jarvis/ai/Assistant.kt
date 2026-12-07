@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
 import java.util.Calendar
@@ -31,12 +32,13 @@ object Assistant {
     )
     private val settingsWords = setOf("सेटिंग", "सेटिंग्स", "settings", "setting")
 
-    private val teachRe1 = Regex("^(?:सीखो|सीखिए|सिखो|teach|learn)\\s*[:：\\-]?\\s*(.+?)\\s*(?:=>|->|=)\\s*(.+)$",
+    private val teachRe1 = Regex("^(?:सीखो|सीखिए|सिखो|seekho|sikho|teach|learn)\\s*[:：\\-]?\\s*(.+?)\\s*(?:=>|->|=)\\s*(.+)$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val teachRe2 = Regex("^(?:सीखो|सीखिए|सिखो|teach|learn)\\s*(?:कि)?\\s*(.+?)\\s+का\\s+(?:जवाब|उत्तर)\\s+(?:है\\s+)?(.+)$",
+    private val teachRe2 = Regex("^(?:सीखो|सीखिए|सिखो|seekho|sikho|teach|learn)\\s*(?:कि)?\\s*(.+?)\\s+का\\s+(?:जवाब|उत्तर)\\s+(?:है\\s+)?(.+)$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val rememberRe = Regex("^(?:याद रखो|याद रखिए|याद रखना|remember)\\s*(?:कि|that)?\\s*(.+)$",
+    private val rememberRe = Regex("^(?:याद रखो|याद रखिए|याद रखना|yaad rakho|yad rakho|remember)\\s*(?:कि|that)?\\s*(.+)$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val nameRe = Regex("^(?:मेरा नाम|mera naam|my name is)\\s+(.+?)(?:\\s+(?:है|hai))?$", RegexOption.IGNORE_CASE)
     private val searchRe = Regex("^(?:सर्च करो|सर्च|search|गूगल करो|google)\\s*(?:for)?\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val timerRe = Regex("(\\d+)\\s*(मिनट|minutes?|mins?|सेकंड|सेकेंड|seconds?|secs?|घंटे|घंटा|hours?)", RegexOption.IGNORE_CASE)
 
@@ -59,6 +61,16 @@ object Assistant {
             return Reply("ठीक है सर, मैं याद रखूँगा।")
         }
 
+        nameRe.find(raw)?.let {
+            store.addFact("उपयोगकर्ता का नाम ${it.groupValues[1].trim()} है")
+            return Reply("ठीक है सर, मैं याद रखूँगा।")
+        }
+        if (words.size <= 6 && (n.contains("क्या याद है") || n.contains("kya yaad hai") || n.contains("what do you remember"))) {
+            val f = store.facts()
+            return if (f.isEmpty()) Reply("सर, अभी मुझे आपके बारे में कुछ याद नहीं है।")
+            else Reply("सर, मुझे यह याद है: " + f.joinToString("। "))
+        }
+
         // ---- greeting / identity ----
         if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING)
         if (words.size <= 5 && (n.contains("तुम कौन") || n.contains("who are you") || n.contains("आप कौन")))
@@ -74,6 +86,12 @@ object Assistant {
         if (words.size <= 5 && listOf("टॉर्च", "टार्च", "torch", "flashlight", "फ्लैशलाइट").any { n.contains(it) }) {
             val off = listOf("बंद", "off", "बुझा").any { n.contains(it) }
             return Reply(torch(ctx, !off))
+        }
+
+        // ---- phone settings (Android does not allow apps to flip these silently) ----
+        val actionWords = listOf("चालू", "बंद", "खोल", "on", "off", "ऑन", "ऑफ", "सेटिंग", "चला", "लगा", "enable", "disable", "open", "बढ़ा", "घटा")
+        if (words.size <= 7 && words.any { w -> actionWords.any { w.startsWith(it) } }) {
+            settingsIntent(n)?.let { return it }
         }
 
         // ---- timer ----
@@ -150,6 +168,38 @@ object Assistant {
         }
     }
 
+    private fun has(n: String, vararg k: String) = k.any { n.contains(it) }
+
+    private fun settingsIntent(n: String): Reply? {
+        val q = Build.VERSION.SDK_INT >= 29
+        val note = "Android मुझे इसे सीधे चालू या बंद करने नहीं देता। स्विच आपको दबाना होगा।"
+        return when {
+            has(n, "वाईफाई", "वाई फाई", "वाई फ़ाई", "वाईफ़ाई", "wifi", "wi fi") ->
+                Reply("सर, वाई-फ़ाई पैनल खोल रहा हूँ। $note",
+                    Intent(if (q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS), "वाई-फ़ाई")
+            has(n, "ब्लूटूथ", "ब्लू टूथ", "bluetooth") ->
+                Reply("सर, ब्लूटूथ सेटिंग्स खोल रहा हूँ। $note", Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "ब्लूटूथ")
+            has(n, "मोबाइल डेटा", "मोबाइल डाटा", "mobile data", "इंटरनेट", "internet", "डेटा") ->
+                Reply("सर, इंटरनेट पैनल खोल रहा हूँ। $note",
+                    Intent(if (q) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_DATA_ROAMING_SETTINGS), "इंटरनेट")
+            has(n, "हॉटस्पॉट", "हॉट स्पॉट", "hotspot", "टेदरिंग") ->
+                Reply("सर, नेटवर्क सेटिंग्स खोल रहा हूँ, वहाँ हॉटस्पॉट मिलेगा। $note", Intent(Settings.ACTION_WIRELESS_SETTINGS), "हॉटस्पॉट")
+            has(n, "एयरप्लेन", "फ्लाइट मोड", "airplane", "flight mode") ->
+                Reply("सर, एयरप्लेन मोड की सेटिंग खोल रहा हूँ। $note", Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), "एयरप्लेन मोड")
+            has(n, "लोकेशन", "location", "जीपीएस", "gps") ->
+                Reply("सर, लोकेशन सेटिंग खोल रहा हूँ। $note", Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), "लोकेशन")
+            has(n, "ब्राइटनेस", "brightness", "डिस्प्ले") ->
+                Reply("सर, डिस्प्ले सेटिंग खोल रहा हूँ।", Intent(Settings.ACTION_DISPLAY_SETTINGS), "डिस्प्ले")
+            has(n, "वॉल्यूम", "आवाज़ बढ़ा", "आवाज बढ़ा", "volume") && q ->
+                Reply("सर, वॉल्यूम पैनल खोल रहा हूँ।", Intent(Settings.Panel.ACTION_VOLUME), "वॉल्यूम")
+            has(n, "बैटरी सेवर", "battery saver") ->
+                Reply("सर, बैटरी सेवर सेटिंग खोल रहा हूँ।", Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS), "बैटरी सेवर")
+            has(n, "एनएफसी", "nfc") && q ->
+                Reply("सर, NFC पैनल खोल रहा हूँ। $note", Intent(Settings.Panel.ACTION_NFC), "NFC")
+            else -> null
+        }
+    }
+
     private fun findApp(ctx: Context, name: String): Reply {
         val pm = ctx.packageManager
         val target = (aliases[name] ?: name).lowercase()
@@ -213,7 +263,7 @@ object Assistant {
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
 वर्तमान समय: $now
-${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
+${store.learned().entries.take(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }
 }
