@@ -15,7 +15,7 @@ class JarvisService : Service() {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     private val wakeRe = Regex(
-        "(jarvis|jarvish|jervis|जार्विस|जारविस|जार्विश|जर्विस|जार्वीस|ज़ार्विस|जारवीस|जार्वि)",
+        "(j[aeu]r+v[iey]+[sz]h?|ज़?ा?र्?व[िी]?[सशज़])",
         RegexOption.IGNORE_CASE
     )
 
@@ -43,6 +43,7 @@ class JarvisService : Service() {
         }
         if (!running) {
             running = true
+            Jarvis.status.value = "वेक-वर्ड सुन रहा है, \"Hey Jarvis\" बोलिए"
             loop()
         }
         return START_STICKY
@@ -59,11 +60,15 @@ class JarvisService : Service() {
         }
         Jarvis.voice.listen(
             onFinal = { heard -> onHeard(heard) },
-            onError = { code -> again(if (code == 8 || code == -1) 3000 else 700) }
+            onError = { code ->
+                if (code != 7 && code != 6) Jarvis.status.value = "वेक-वर्ड: " + Voice.errorText(code)
+                again(if (code == 8 || code == -1) 3000 else 700)
+            }
         )
     }
 
     private fun onHeard(heard: String) {
+        if (heard.isNotBlank()) Jarvis.status.value = "सुना: $heard"
         val m = wakeRe.find(heard)
         if (m == null) { again(); return }
         val rest = heard.substring(m.range.last + 1).trim(' ', ',', '।', '.')

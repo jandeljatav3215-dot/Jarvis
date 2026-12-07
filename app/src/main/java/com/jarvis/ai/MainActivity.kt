@@ -174,7 +174,7 @@ fun JarvisScreen() {
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v3", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             Text("Hey Jarvis", color = CyanSoft, fontSize = 12.sp)
             Spacer(Modifier.width(6.dp))
             Switch(checked = wake, onCheckedChange = { on ->
