@@ -58,6 +58,56 @@ class Store(private val ctx: Context) {
         get() = getKey("pico_key")
         set(v) = putKey("pico_key", v)
 
+    var userCall: String
+        get() = p.getString("call", "सर") ?: "सर"
+        set(v) { p.edit().putString("call", v).apply() }
+
+    var instructions: String
+        get() = p.getString("instr", "") ?: ""
+        set(v) { p.edit().putString("instr", v).apply() }
+
+    var memoryOn: Boolean
+        get() = p.getBoolean("memory_on", true)
+        set(v) { p.edit().putBoolean("memory_on", v).apply() }
+
+    var pitch: Float
+        get() = p.getFloat("pitch", 0.55f)
+        set(v) { p.edit().putFloat("pitch", v).apply() }
+
+    var rate: Float
+        get() = p.getFloat("rate", 0.92f)
+        set(v) { p.edit().putFloat("rate", v).apply() }
+
+    var lang: String
+        get() = p.getString("lang", "hi") ?: "hi"
+        set(v) { p.edit().putString("lang", v).apply() }
+
+    val totalMsgs: Int get() = p.getInt("total_n", 0)
+    val todayMsgs: Int get() = if (p.getString("day", "") == today()) p.getInt("today_n", 0) else 0
+
+    private fun today() = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+
+    fun noteUsage() {
+        val t = today()
+        val n = if (p.getString("day", "") == t) p.getInt("today_n", 0) else 0
+        p.edit().putString("day", t).putInt("today_n", n + 1).putInt("total_n", totalMsgs + 1).apply()
+    }
+
+    fun removeFact(f: String) {
+        p.edit().putString("facts", JSONArray(facts().filter { it != f }).toString()).apply()
+    }
+
+    fun removeLearned(k: String) {
+        val o = JSONObject(p.getString("learned", "{}"))
+        o.remove(k)
+        p.edit().putString("learned", o.toString()).apply()
+    }
+
+    fun wipeAll() {
+        p.edit().clear().apply()
+        try { secure?.edit()?.clear()?.apply() } catch (_: Exception) {}
+    }
+
     var provider: String
         get() = p.getString("provider", "gemini") ?: "gemini"
         set(v) {

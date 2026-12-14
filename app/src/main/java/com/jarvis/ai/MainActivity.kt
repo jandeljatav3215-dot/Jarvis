@@ -40,10 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
-private val Cyan = Color(0xFF00B7FF)
-private val CyanSoft = Color(0xFF7FE3FF)
-private val Bg = Color(0xFF03070F)
-private val Panel = Color(0xFF0A1624)
+internal val Cyan = Color(0xFF00B7FF)
+internal val CyanSoft = Color(0xFF7FE3FF)
+internal val Bg = Color(0xFF03070F)
+internal val Panel = Color(0xFF0A1624)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,11 +139,11 @@ fun JarvisScreen() {
         else -> if (status.isNotEmpty()) status else "तैयार"
     }
 
-    Column(
+    if (showSettings) { SettingsScreen { showSettings = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v5", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v6", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
         }
 
@@ -192,58 +192,6 @@ fun JarvisScreen() {
         }
     }
 
-    if (showSettings) SettingsDialog { showSettings = false }
-}
-
-@Composable
-fun SettingsDialog(onClose: () -> Unit) {
-    val s = Jarvis.store
-    var provider by remember { mutableStateOf(s.provider) }
-    var key by remember { mutableStateOf(s.apiKey) }
-    var gkey by remember { mutableStateOf(s.geminiKey) }
-    var model by remember { mutableStateOf(s.model) }
-    var gmodel by remember { mutableStateOf(s.geminiModel) }
-    var auto by remember { mutableStateOf(s.autoSpeak) }
-    var note by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("सेटिंग्स") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (provider == "gemini") Button(onClick = {}) { Text("Gemini") }
-                    else OutlinedButton(onClick = { provider = "gemini" }) { Text("Gemini") }
-                    if (provider == "claude") Button(onClick = {}) { Text("Claude") }
-                    else OutlinedButton(onClick = { provider = "claude" }) { Text("Claude") }
-                }
-                if (provider == "gemini") {
-                    OutlinedTextField(gkey, { gkey = it }, label = { Text("Gemini API Key") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                } else {
-                    OutlinedTextField(key, { key = it }, label = { Text("Claude API Key") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                }
-                if (!s.secureAvailable) Text("सूचना: इस फ़ोन पर एन्क्रिप्टेड स्टोरेज नहीं चला, Key ऐप के निजी स्टोरेज में रखी जाएगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
-                if (provider == "gemini") OutlinedTextField(gmodel, { gmodel = it }, label = { Text("मॉडल") }, singleLine = true)
-                else OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("उत्तर अपने-आप बोलें", Modifier.weight(1f))
-                    Switch(auto, { auto = it })
-                }
-                if (!Jarvis.voice.hindiVoiceOk)
-                    Text("Hindi आवाज़ नहीं मिली। फ़ोन सेटिंग्स > Text-to-speech में Hindi डेटा इंस्टॉल कीजिए।", fontSize = 12.sp, color = CyanSoft)
-                Text("सिखाए हुए उत्तर: ${s.learned().size} · याद रखी बातें: ${s.facts().size}", fontSize = 12.sp)
-                Text("सिखाने के लिए: \"सीखो: सवाल => जवाब\" या \"याद रखो मेरा नाम ...\"", fontSize = 12.sp, color = CyanSoft)
-                TextButton(onClick = { Jarvis.clearHistory(); note = "हिस्ट्री साफ़ हुई" }) { Text("चैट हिस्ट्री साफ़ करें") }
-                TextButton(onClick = { s.clearMemory(); note = "मेमोरी साफ़ हुई" }) { Text("सीखी हुई मेमोरी साफ़ करें") }
-                if (note.isNotEmpty()) Text(note, color = Cyan, fontSize = 12.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { s.provider = provider; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("बंद") } }
-    )
 }
 
 /** Animated JARVIS core: rotating dashed rings + pulsing glow. state: 0 idle, 1 listening, 2 thinking, 3 speaking. */

@@ -60,6 +60,7 @@ object Jarvis {
         if (t.isEmpty()) { onDone(); return }
         val history = messages.value
         add(Msg("user", t))
+        store.noteUsage()
         busy.value = true
         scope.launch {
             val reply = try {

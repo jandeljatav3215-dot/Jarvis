@@ -251,19 +251,25 @@ object Assistant {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    private fun langRule(st: Store): String = when (st.lang) {
+        "en" -> "Always reply in simple English. You understand Hindi and Hinglish too."
+        "hinglish" -> "Reply in Hinglish (Hindi written in Roman letters). You understand Hindi and English."
+        else -> "मुख्य भाषा हिंदी है। हिंदी और Hinglish समझो। सरल, स्वाभाविक हिंदी में उत्तर दो, जब तक अंग्रेज़ी न माँगी जाए।"
+    }
+
     private fun systemPrompt(store: Store): String {
-        val facts = store.facts()
+        val facts = if (store.memoryOn) store.facts() else emptyList()
         val now = java.text.SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", java.util.Locale("hi", "IN")).format(java.util.Date())
         return """
 तुम JARVIS हो, आयरन मैन के JARVIS से प्रेरित एक उन्नत निजी AI असिस्टेंट।
-- शांत, आत्मविश्वासी, गंभीर और सम्मानजनक रहो। उपयोगकर्ता को "सर" कहो।
-- मुख्य भाषा हिंदी है। हिंदी और Hinglish समझो। सरल, स्वाभाविक हिंदी में उत्तर दो, जब तक अंग्रेज़ी न माँगी जाए।
+- शांत, आत्मविश्वासी, गंभीर और सम्मानजनक रहो। उपयोगकर्ता को "${store.userCall}" कहो।
+- ${langRule(store)}
 - उत्तर छोटे रखो: 1 से 3 छोटे वाक्य। यह उत्तर आवाज़ में बोला जाएगा, इसलिए markdown, सूची या इमोजी मत लगाओ।
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
-वर्तमान समय: $now
-${store.learned().entries.take(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
+${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}वर्तमान समय: $now
+${(if (store.memoryOn) store.learned() else emptyMap()).entries.take(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }
 }

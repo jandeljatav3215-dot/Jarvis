@@ -56,6 +56,8 @@ class Voice(private val app: Context) {
             main.post { doneCb() }; return
         }
         stopListening()
+        t.setPitch(Jarvis.store.pitch)
+        t.setSpeechRate(Jarvis.store.rate)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 speaking.value = true
