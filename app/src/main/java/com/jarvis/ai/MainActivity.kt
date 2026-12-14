@@ -48,22 +48,11 @@ private val Panel = Color(0xFF0A1624)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        checkAssist(intent)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(primary = Cyan, background = Bg, surface = Panel, onSurface = Color.White)
             ) { JarvisScreen() }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        checkAssist(intent)
-    }
-
-    private fun checkAssist(i: Intent?) {
-        if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) Jarvis.autoListen.value = true
     }
 
     override fun onStart() { super.onStart(); Jarvis.appVisible = true }
@@ -80,7 +69,6 @@ fun JarvisScreen() {
     val status by Jarvis.status.collectAsState()
     var input by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
-    var wake by remember { mutableStateOf(Jarvis.store.wakeEnabled) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val listState = rememberLazyListState()
 
@@ -98,16 +86,6 @@ fun JarvisScreen() {
             val p = mutableListOf(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS)
             permLauncher.launch(p.toTypedArray())
-        }
-    }
-
-    fun startWake() {
-        try {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, JarvisService::class.java))
-        } catch (e: Exception) {
-            wake = false
-            Jarvis.store.wakeEnabled = false
-            Jarvis.status.value = "वेक-वर्ड शुरू नहीं हो सका"
         }
     }
 
@@ -149,15 +127,6 @@ fun JarvisScreen() {
         }
     }
 
-    val auto by Jarvis.autoListen.collectAsState()
-    LaunchedEffect(auto) {
-        if (auto) { Jarvis.autoListen.value = false; listenNow() }
-    }
-
-    // resume wake service state on launch
-    LaunchedEffect(Unit) {
-        if (wake) withMic { startWake() }
-    }
     LaunchedEffect(msgs.size, busy) {
         if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.size)
     }
@@ -174,14 +143,7 @@ fun JarvisScreen() {
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v4", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
-            Text("Hey Jarvis", color = CyanSoft, fontSize = 12.sp)
-            Spacer(Modifier.width(6.dp))
-            Switch(checked = wake, onCheckedChange = { on ->
-                wake = on
-                Jarvis.store.wakeEnabled = on
-                if (on) withMic { startWake() } else ctx.stopService(Intent(ctx, JarvisService::class.java))
-            })
+            Text("J.A.R.V.I.S v5", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
         }
 
@@ -240,7 +202,6 @@ fun SettingsDialog(onClose: () -> Unit) {
     var key by remember { mutableStateOf(s.apiKey) }
     var gkey by remember { mutableStateOf(s.geminiKey) }
     var model by remember { mutableStateOf(s.model) }
-    var pkey by remember { mutableStateOf(s.picoKey) }
     var gmodel by remember { mutableStateOf(s.geminiModel) }
     var auto by remember { mutableStateOf(s.autoSpeak) }
     var note by remember { mutableStateOf("") }
@@ -265,9 +226,6 @@ fun SettingsDialog(onClose: () -> Unit) {
                 if (!s.secureAvailable) Text("सूचना: इस फ़ोन पर एन्क्रिप्टेड स्टोरेज नहीं चला, Key ऐप के निजी स्टोरेज में रखी जाएगी।", color = Color(0xFFFF8080), fontSize = 12.sp)
                 if (provider == "gemini") OutlinedTextField(gmodel, { gmodel = it }, label = { Text("मॉडल") }, singleLine = true)
                 else OutlinedTextField(model, { model = it }, label = { Text("मॉडल") }, singleLine = true)
-                OutlinedTextField(pkey, { pkey = it }, label = { Text("Picovoice Key (Hey Jarvis के लिए)") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                Text("वेक-वर्ड बदलने के बाद \"Hey Jarvis\" स्विच एक बार बंद करके फिर चालू कीजिए।", fontSize = 11.sp, color = CyanSoft)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("उत्तर अपने-आप बोलें", Modifier.weight(1f))
                     Switch(auto, { auto = it })
@@ -282,7 +240,7 @@ fun SettingsDialog(onClose: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { s.provider = provider; s.picoKey = pkey; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
+            TextButton(onClick = { s.provider = provider; s.apiKey = key; s.geminiKey = gkey; s.model = model; s.geminiModel = gmodel; s.autoSpeak = auto; onClose() }) { Text("सेव") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("बंद") } }
     )
