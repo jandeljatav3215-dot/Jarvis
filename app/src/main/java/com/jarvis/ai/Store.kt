@@ -11,6 +11,8 @@ const val DEFAULT_MODEL = "claude-haiku-5-5"
 const val DEFAULT_GEMINI = "gemini-3.6-flash"
 const val GREETING = "नमस्ते सर, JARVIS सिस्टम ऑनलाइन है। बताइए, मैं आपकी क्या सहायता कर सकता हूँ?"
 
+data class Task(val text: String, val done: Boolean, val ts: Long)
+
 data class Msg(val role: String, val text: String, val ts: Long = System.currentTimeMillis())
 
 /** Local memory: history, preferences, learned answers, facts. API key lives in encrypted storage. */
@@ -57,6 +59,35 @@ class Store(private val ctx: Context) {
     var picoKey: String
         get() = getKey("pico_key")
         set(v) = putKey("pico_key", v)
+
+    fun tasks(): List<Task> = try {
+        val a = JSONArray(p.getString("tasks", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); Task(o.getString("t"), o.optBoolean("d"), o.optLong("ts")) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun saveTasks(l: List<Task>) {
+        val a = JSONArray()
+        l.forEach { a.put(JSONObject().put("t", it.text).put("d", it.done).put("ts", it.ts)) }
+        p.edit().putString("tasks", a.toString()).apply()
+    }
+
+    fun addTask(t: String) { saveTasks((tasks() + Task(t.trim(), false, System.currentTimeMillis())).takeLast(100)) }
+
+    fun setDone(i: Int): Boolean {
+        val l = tasks().toMutableList(); if (i !in l.indices) return false
+        l[i] = l[i].copy(done = true); saveTasks(l); return true
+    }
+
+    fun delTask(i: Int): Boolean {
+        val l = tasks().toMutableList(); if (i !in l.indices) return false
+        l.removeAt(i); saveTasks(l); return true
+    }
+
+    fun clearTasks() { saveTasks(emptyList()) }
+
+    var nagDay: String
+        get() = p.getString("nag_day", "") ?: ""
+        set(v) { p.edit().putString("nag_day", v).apply() }
 
     var userCall: String
         get() = p.getString("call", "सर") ?: "सर"

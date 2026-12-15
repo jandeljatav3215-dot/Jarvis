@@ -37,7 +37,7 @@ object GeminiClient {
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
-                    readTimeout = 45000
+                    readTimeout = 60000
                     doOutput = true
                     setRequestProperty("content-type", "application/json")
                     setRequestProperty("x-goog-api-key", apiKey)

@@ -143,7 +143,7 @@ fun JarvisScreen() {
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v6", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v7", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
         }
 

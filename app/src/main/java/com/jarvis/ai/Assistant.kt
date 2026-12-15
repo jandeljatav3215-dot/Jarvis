@@ -71,8 +71,10 @@ object Assistant {
             else Reply("सर, मुझे यह याद है: " + f.joinToString("। "))
         }
 
+        Skills.handle(raw, n, words)?.let { return it }
+
         // ---- greeting / identity ----
-        if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING)
+        if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING + Skills.pendingNote())
         if (words.size <= 5 && (n.contains("तुम कौन") || n.contains("who are you") || n.contains("आप कौन")))
             return Reply("मैं JARVIS हूँ सर, आपका निजी AI असिस्टेंट।")
 
@@ -159,10 +161,7 @@ object Assistant {
         if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है। अभी मैं केवल ऑफ़लाइन कमांड संभाल सकता हूँ।")
         return try {
             val h = history.takeLast(12) + Msg("user", raw)
-            Reply(
-                if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
-                else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
-            )
+            Reply(askAi(gem, key, store, h))
         } catch (e: ClaudeException) {
             Reply(e.userMessage)
         }
@@ -197,6 +196,18 @@ object Assistant {
             has(n, "एनएफसी", "nfc") && q ->
                 Reply("सर, NFC पैनल खोल रहा हूँ। $note", Intent(Settings.Panel.ACTION_NFC), "NFC")
             else -> null
+        }
+    }
+
+    private suspend fun askAi(gem: Boolean, key: String, store: Store, h: List<Msg>): String {
+        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
+        else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
+        return try {
+            once()
+        } catch (e: ClaudeException) {
+            if (e.userMessage.contains("टाइम-आउट") || e.userMessage.contains("व्यस्त")) {
+                kotlinx.coroutines.delay(1500); once()
+            } else throw e
         }
     }
 

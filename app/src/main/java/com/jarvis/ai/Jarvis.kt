@@ -37,6 +37,12 @@ object Jarvis {
         voice = Voice(a)
         messages.value = store.loadMessages()
         if (messages.value.isEmpty()) add(Msg("assistant", GREETING))
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val pending = store.tasks().filter { !it.done }
+        if (pending.isNotEmpty() && store.nagDay != day) {
+            store.nagDay = day
+            add(Msg("assistant", "सर, आपके ${pending.size} टास्क बाकी हैं: " + pending.take(5).joinToString("। ") { it.text } + "। पूरा होने पर बोलिए \"टास्क 1 पूरा हुआ\"।"))
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = a.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "JARVIS सुन रहा है", NotificationManager.IMPORTANCE_LOW))
