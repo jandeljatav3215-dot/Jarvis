@@ -30,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -41,6 +40,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.sin
 import java.io.File
 
 internal val Cyan = Color(0xFF00B7FF)
@@ -93,12 +104,30 @@ fun JarvisScreen() {
     LaunchedEffect(permReq) { permReq?.let { contactsLauncher.launch(it) } }
 
     var camFile by remember { mutableStateOf<File?>(null) }
+    var pendingImage by remember { mutableStateOf<Uri?>(null) }
+    var showAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = camFile
-        if (ok && f != null) { val q = input; input = ""; Jarvis.submitImage(Uri.fromFile(f), q) }
+        if (ok && f != null && f.exists()) pendingImage = Uri.fromFile(f)
     }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) { val q = input; input = ""; Jarvis.submitImage(uri, q) }
+        if (uri != null) {
+            scope.launch {
+                val f = withContext(Dispatchers.IO) {
+                    try {
+                        val dir = File(ctx.cacheDir, "images").apply { mkdirs() }
+                        dir.listFiles()?.forEach { it.delete() }
+                        val out = File(dir, "pick_${System.currentTimeMillis()}.jpg")
+                        ctx.contentResolver.openInputStream(uri)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                        if (out.length() > 0) out else null
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                if (f != null) pendingImage = Uri.fromFile(f) else Jarvis.status.value = "चित्र खोला नहीं जा सका"
+            }
+        }
     }
 
     fun withMic(then: () -> Unit) {
@@ -129,7 +158,14 @@ fun JarvisScreen() {
     }
 
     fun send() {
+        val img = pendingImage
         val t = input.trim()
+        if (img != null) {
+            input = ""; pendingImage = null
+            Jarvis.status.value = ""
+            Jarvis.submitImage(img, t)
+            return
+        }
         if (t.isEmpty()) return
         input = ""
         Jarvis.status.value = ""
@@ -143,15 +179,21 @@ fun JarvisScreen() {
                 onPartial = { input = it },
                 onFinal = { t ->
                     input = ""
-                    if (t.isBlank()) Jarvis.status.value = Voice.errorText(7) else Jarvis.submit(t)
+                    val img = pendingImage
+                    if (t.isBlank()) Jarvis.status.value = Voice.errorText(7)
+                    else if (img != null) { pendingImage = null; Jarvis.submitImage(img, t) }
+                    else Jarvis.submit(t)
                 },
                 onError = { c -> Jarvis.status.value = Voice.errorText(c) }
             )
         }
     }
 
-    LaunchedEffect(msgs.size, busy) {
-        if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.size)
+    // Only the current exchange and a little context stay visible; older chat is hidden (clock icon shows everything).
+    val shown = if (showAll) msgs else msgs.takeLast(4)
+    LaunchedEffect(shown.size, busy, showAll) {
+        val last = shown.size - 1 + (if (busy) 1 else 0)
+        if (last >= 0) listState.animateScrollToItem(last)
     }
 
     val state = when {
@@ -159,109 +201,145 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार"
+        else -> if (status.isNotEmpty()) status else "तैयार · v11"
     }
 
     if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
+        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v10", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { showStudy = true }) { Text("📚", fontSize = 20.sp) }
-            TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
+            Text("J.A.R.V.I.S", color = Cyan, fontSize = 18.sp, letterSpacing = 3.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                if (speaking) Jarvis.voice.stopSpeaking()
+                else msgs.lastOrNull { it.role == "assistant" }?.let { Jarvis.voice.speak(it.text) }
+            }) { SpeakerIcon(if (speaking) Cyan else CyanSoft, muted = speaking, size = 22.dp) }
+            IconButton(onClick = { showAll = !showAll }) { HistoryIcon(if (showAll) Cyan else CyanSoft, 22.dp) }
+            IconButton(onClick = { showStudy = true }) { BookIcon(CyanSoft, 22.dp) }
+            IconButton(onClick = { showSettings = true }) { GearIcon(CyanSoft, 22.dp) }
         }
 
-        Orb(state, Modifier.fillMaxWidth().height(150.dp))
-        Text(stateText, color = CyanSoft, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Orb(state, Modifier.fillMaxWidth().height(190.dp))
+        Text(stateText, color = CyanSoft, fontSize = 13.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(6.dp))
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(msgs.size) { i ->
-                val m = msgs[i]
+            items(shown.size) { i ->
+                val m = shown[i]
                 val mine = m.role == "user"
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                val faded = !showAll && i < shown.size - 2
+                Row(Modifier.fillMaxWidth().alpha(if (faded) 0.45f else 1f), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = if (mine) Color(0xFF0B2A44) else Panel,
-                        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.4f)),
-                        modifier = Modifier.widthIn(max = 300.dp)
-                    ) { Text(m.text, color = Color.White, modifier = Modifier.padding(10.dp), fontSize = 15.sp) }
+                        border = BorderStroke(1.dp, Cyan.copy(alpha = if (mine) 0.5f else 0.25f)),
+                        modifier = Modifier.widthIn(max = 310.dp)
+                    ) { Text(m.text, color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontSize = 15.sp) }
                 }
             }
             if (busy) item { Text("JARVIS सोच रहा है…", color = CyanSoft, fontSize = 12.sp) }
         }
 
+        pendingImage?.let { img ->
+            val thumb = remember(img) { img.path?.let { Vision.thumb(it) }?.asImageBitmap() }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (thumb != null) Image(thumb, null, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                Spacer(Modifier.width(10.dp))
+                Text("फ़ोटो जुड़ गई। नीचे सवाल लिखिए या 🎤 से बोलिए, फिर भेजिए।", color = CyanSoft, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { pendingImage = null }) { CloseIcon(CyanSoft) }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = {
+            IconButton(onClick = {
                 try {
                     val dir = File(ctx.cacheDir, "images").apply { mkdirs() }
-                    val f = File(dir, "cap.jpg")
+                    dir.listFiles()?.forEach { it.delete() }
+                    val f = File(dir, "cap_${System.currentTimeMillis()}.jpg")
                     camFile = f
                     camLauncher.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".fp", f))
                 } catch (e: Exception) {
                     Jarvis.status.value = "कैमरा नहीं खुल सका"
                 }
-            }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("📷 फ़ोटो से पूछो", fontSize = 12.sp) }
-            Spacer(Modifier.width(6.dp))
-            FilledTonalButton(onClick = {
+            }, modifier = Modifier.size(40.dp)) { CameraIcon(Cyan, 24.dp) }
+            IconButton(onClick = {
                 try { galleryLauncher.launch("image/*") } catch (e: Exception) { Jarvis.status.value = "गैलरी नहीं खुल सकी" }
-            }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("🖼 गैलरी", fontSize = 12.sp) }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+            }, modifier = Modifier.size(40.dp)) { ImageIcon(Cyan, 24.dp) }
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("संदेश लिखिए या फ़ोटो का सवाल…") },
+                placeholder = { Text(if (pendingImage != null) "इस फ़ोटो के बारे में पूछिए…" else "संदेश लिखिए…", fontSize = 14.sp) },
                 maxLines = 3,
+                shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() })
             )
-            Spacer(Modifier.width(4.dp))
-            // Listen
-            FilledTonalButton(onClick = { if (listening) Jarvis.voice.stopListening() else listenNow() },
-                contentPadding = PaddingValues(horizontal = 10.dp)) { Text(if (listening) "⏹" else "🎤") }
-            Spacer(Modifier.width(2.dp))
-            // Speak last reply / stop speaking
-            FilledTonalButton(onClick = {
-                if (speaking) Jarvis.voice.stopSpeaking()
-                else msgs.lastOrNull { it.role == "assistant" }?.let { Jarvis.voice.speak(it.text) }
-            }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(if (speaking) "🔇" else "🔊") }
-            Spacer(Modifier.width(2.dp))
-            Button(onClick = { send() }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("भेजें") }
+            Spacer(Modifier.width(6.dp))
+            FilledTonalIconButton(onClick = { if (listening) Jarvis.voice.stopListening() else listenNow() }, modifier = Modifier.size(44.dp)) {
+                if (listening) StopIcon(Cyan, 22.dp) else MicIcon(Cyan, 24.dp)
+            }
+            Spacer(Modifier.width(6.dp))
+            FilledIconButton(onClick = { send() }, modifier = Modifier.size(44.dp)) { SendIcon(Bg, 22.dp) }
         }
     }
-
 }
 
-/** Animated JARVIS core: rotating dashed rings + pulsing glow. state: 0 idle, 1 listening, 2 thinking, 3 speaking. */
+/**
+ * JARVIS core: a soft glowing sphere. Idle = slow breathing, listening = ripples that go outward,
+ * thinking = a thin arc circling the sphere, speaking = livelier pulse with ripples.
+ * state: 0 idle, 1 listening, 2 thinking, 3 speaking.
+ */
 @Composable
 fun Orb(state: Int, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "orb")
-    val dur = when (state) { 2 -> 1500; 1 -> 3000; 3 -> 2500; else -> 8000 }
-    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(dur, easing = LinearEasing)), label = "rot")
-    val pulse by t.animateFloat(
-        0.92f, if (state == 0) 1.03f else 1.12f,
-        infiniteRepeatable(tween(if (state == 0) 2400 else 700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
+    val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "phase")
+    val ripple by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ripple")
+    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "spin")
     Canvas(modifier) {
         val c = Offset(size.width / 2, size.height / 2)
-        val r = size.minDimension / 2 * 0.9f
-        drawCircle(Brush.radialGradient(listOf(Cyan.copy(alpha = 0.55f), Color.Transparent), c, r * pulse), r * pulse, c)
-        drawCircle(CyanSoft, r * 0.22f * pulse, c)
-        listOf(0.45f to 1f, 0.65f to -1.4f, 0.85f to 0.7f).forEach { (f, sp) ->
-            val rr = r * f
-            val dash = PathEffect.dashPathEffect(floatArrayOf(rr * 0.6f, rr * 0.25f))
-            rotateTo(c, rot * sp) {
-                drawArc(Cyan, 0f, 360f, false, Offset(c.x - rr, c.y - rr), Size(rr * 2, rr * 2),
-                    style = Stroke(width = 3f, pathEffect = dash))
+        val base = size.minDimension * 0.27f
+        val wobble = when (state) {
+            3 -> 0.10f * (0.5f * sin(phase * 3f) + 0.5f * sin(phase * 5f + 1f))
+            1 -> 0.06f * sin(phase * 2f)
+            2 -> 0.03f * sin(phase * 4f)
+            else -> 0.035f * sin(phase)
+        }
+        val r = base * (1f + wobble)
+
+        // wide soft glow
+        drawCircle(Brush.radialGradient(listOf(Cyan.copy(alpha = 0.30f), Color.Transparent), c, r * 2.7f), r * 2.7f, c)
+
+        // outward ripples while listening or speaking
+        if (state == 1 || state == 3) {
+            for (i in 0..2) {
+                val p = (ripple + i / 3f) % 1f
+                drawCircle(Cyan.copy(alpha = (1f - p) * 0.35f), r * (1.1f + p * 1.2f), c, style = Stroke(width = 2f))
+            }
+        } else {
+            drawCircle(Cyan.copy(alpha = 0.10f), r * 1.55f, c, style = Stroke(width = 1.5f))
+        }
+
+        // sphere body
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFFC9F4FF), Color(0xFF33C6FF), Color(0xFF0A5AA0), Color(0xFF04203D)),
+                Offset(c.x - r * 0.30f, c.y - r * 0.35f), r * 1.6f
+            ), r, c
+        )
+        drawCircle(Cyan.copy(alpha = 0.55f), r, c, style = Stroke(width = 1.5f))
+
+        // thinking: a thin arc circling the sphere
+        if (state == 2) {
+            rotate(degrees = spin, pivot = c) {
+                drawArc(
+                    CyanSoft, 0f, 100f, false, Offset(c.x - r * 1.35f, c.y - r * 1.35f), Size(r * 2.7f, r * 2.7f),
+                    style = Stroke(width = 3f, cap = StrokeCap.Round)
+                )
             }
         }
     }
-}
-
-private fun DrawScope.rotateTo(c: Offset, deg: Float, block: DrawScope.() -> Unit) {
-    rotate(degrees = deg, pivot = c, block = block)
 }

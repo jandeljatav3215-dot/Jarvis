@@ -21,6 +21,22 @@ import java.net.UnknownHostException
 object Vision {
     const val DEFAULT_Q = "इस चित्र में क्या है? अगर इसमें कोई सवाल, सूत्र या हल करने लायक प्रश्न हो तो उसे चरणों में हल करके हिंदी में समझाइए। जवाब थोड़ा विस्तार से दे सकते हैं।"
 
+    /** Small preview picture for the "photo attached" strip. */
+    fun thumb(path: String): Bitmap? {
+        return try {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, o)
+            var s = 1
+            while (maxOf(o.outWidth, o.outHeight) / s > 200) s *= 2
+            var b = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+            val deg = when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 }
+            if (deg != 0) b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(deg.toFloat()) }, true)
+            b
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     /** Decodes, rotates and shrinks the picture (max 1280 px) and returns base64 JPEG, or null on failure. */
     suspend fun encode(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         try {
