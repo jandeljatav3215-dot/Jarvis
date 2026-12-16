@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +72,7 @@ object Jarvis {
         if (showUser) {
             add(Msg("user", t))
             store.noteUsage()
+            store.sumCount = store.sumCount + 1
         }
         busy.value = true
         scope.launch {
@@ -84,7 +86,45 @@ object Jarvis {
             reply.launch?.let { out = launch(it, reply, fromBackground) }
             add(Msg("assistant", out))
             busy.value = false
-            if (store.autoSpeak || fromBackground) voice.speak(out, onDone) else onDone()
+            if (store.autoSpeak || fromBackground || reply.forceSpeak) voice.speak(out, onDone) else onDone()
+            maybeSummarize()
+        }
+    }
+
+    /** About every 25 messages, quietly refresh the long-term summary (one small AI call, only if online and a key exists). */
+    private fun maybeSummarize() {
+        if (!store.memoryOn || store.sumCount < 25) return
+        store.sumCount = 0
+        scope.launch { try { Extras.updateSummary(app) } catch (_: Exception) {} }
+    }
+
+    /** Photo from camera or gallery plus an optional question. */
+    fun submitImage(uri: Uri, question: String) {
+        val q = question.trim()
+        add(Msg("user", "📷 चित्र" + if (q.isNotEmpty()) ": $q" else ""))
+        store.noteUsage()
+        busy.value = true
+        scope.launch {
+            val out = try {
+                val gem = store.provider == "gemini"
+                val key = if (gem) store.geminiKey else store.apiKey
+                when {
+                    key.isBlank() -> "सर, चित्र समझने के लिए AI Key चाहिए। सेटिंग्स में जोड़िए।"
+                    !voice.online() -> "सर, चित्र समझने के लिए इंटरनेट चाहिए।"
+                    else -> {
+                        val b64 = Vision.encode(app, uri)
+                        if (b64 == null) "सर, चित्र खोला नहीं जा सका।"
+                        else Vision.ask(store, Assistant.systemPrompt(store), q.ifEmpty { Vision.DEFAULT_Q }, b64)
+                    }
+                }
+            } catch (e: ClaudeException) {
+                e.userMessage
+            } catch (e: Exception) {
+                "क्षमा करें सर, चित्र में एक त्रुटि हुई।"
+            }
+            add(Msg("assistant", out))
+            busy.value = false
+            if (store.autoSpeak) voice.speak(out)
         }
     }
 

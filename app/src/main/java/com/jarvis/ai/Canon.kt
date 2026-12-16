@@ -39,6 +39,11 @@ object Canon {
         "pratishat" to "प्रतिशत", "pratisat" to "प्रतिशत", "percent" to "प्रतिशत",
         "varg" to "वर्ग", "warg" to "वर्ग", "vargmool" to "वर्गमूल", "vargmul" to "वर्गमूल", "ghan" to "घन",
         "ka" to "का", "dhanyavad" to "धन्यवाद", "dhanyavaad" to "धन्यवाद", "dhanyawad" to "धन्यवाद", "shukriya" to "शुक्रिया",
+        "kharch" to "खर्च", "kharcha" to "खर्च", "karch" to "खर्च", "mausam" to "मौसम", "mosam" to "मौसम", "mausaam" to "मौसम",
+        "khabar" to "खबर", "khabrein" to "खबर", "khabren" to "खबर", "samachar" to "समाचार", "padho" to "पढ़ो", "sunao" to "सुनाओ",
+        "batao" to "बताओ", "bataiye" to "बताइए", "btao" to "बताओ", "dikhao" to "दिखाओ", "bhejo" to "भेजो", "likho" to "लिखो",
+        "sawal" to "सवाल", "prashn" to "प्रश्न", "puchho" to "पूछो", "pucho" to "पूछो", "poocho" to "पूछो", "agla" to "अगला",
+        "aaj" to "आज", "kal" to "कल", "kitna" to "कितना", "kitni" to "कितनी", "kul" to "कुल", "hisab" to "हिसाब", "hisaab" to "हिसाब", "suchi" to "सूची",
         "chutkula" to "चुटकुला", "chutkule" to "चुटकुला", "kaun" to "कौन"
     )
 

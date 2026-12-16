@@ -15,7 +15,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import java.util.Calendar
 
-data class Reply(val text: String, val launch: Intent? = null, val label: String = "", val perms: Array<String>? = null)
+data class Reply(val text: String, val launch: Intent? = null, val label: String = "", val perms: Array<String>? = null, val forceSpeak: Boolean = false)
 
 object Assistant {
     private val days = arrayOf("रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार")
@@ -82,8 +82,10 @@ object Assistant {
             if (listOf("नहीं", "ना", "no", "रुको", "रहने दो", "cancel", "छोड़ो", "मत").any { n == it || n.startsWith("$it ") })
                 return Reply("ठीक है सर, कॉल रद्द कर दी।")
         }
+        Extras.quizTurn(ctx, original, n, words)?.let { return it }
         callCmd(ctx, raw)?.let { return it }
         phoneCmd(ctx, n, words)?.let { return it }
+        Extras.handle(ctx, original, n, words)?.let { return it }
         Skills.handle(raw, n, words)?.let { return it }
 
         // ---- greeting / identity ----
@@ -177,10 +179,25 @@ object Assistant {
         }
         if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है, इसलिए यह सवाल मैं ऑफ़लाइन नहीं समझ पाया।" + didYouMean(nOrig, n))
         return try {
-            val h = history.takeLast(12) + Msg("user", original)
+            val aiText = if (Extras.isTranslate(words)) "अनुवाद का अनुरोध: $original\nकेवल अनुवाद दें, कोई अतिरिक्त व्याख्या नहीं।" else original
+            val h = history.takeLast(12) + Msg("user", aiText)
             Reply(askAi(gem, key, store, h))
         } catch (e: ClaudeException) {
             Reply(e.userMessage + didYouMean(nOrig, n))
+        }
+    }
+
+    /** One-shot AI call for helper features (quiz grading, summaries). Returns null if no key/internet/error. */
+    suspend fun aiOnce(ctx: Context, system: String, user: String): String? {
+        val st = Jarvis.store
+        val gem = st.provider == "gemini"
+        val key = if (gem) st.geminiKey else st.apiKey
+        if (key.isBlank() || !online(ctx)) return null
+        return try {
+            val h = listOf(Msg("user", user))
+            if (gem) GeminiClient.chat(key, st.geminiModel, system, h) else ClaudeClient.chat(key, st.model, system, h)
+        } catch (e: ClaudeException) {
+            null
         }
     }
 
@@ -199,7 +216,7 @@ object Assistant {
         "please", "plz", "जी", "ज़रा", "जरा", "सीधे", "direct", "मिलाओ", "मिला", "लगाना", "प्लीज़", "प्लीज", "तुरंत", "अभी", "नंबर", "number", "पर"
     )
     private val callVerbs = setOf("करो", "लगाओ", "लगा", "मिलाओ", "मिला", "कर", "कराओ", "करवाओ", "करना", "लगाना", "दो", "दे", "dial", "call")
-    private val callNoise = listOf("टास्क", "task", "नोट", "अलार्म", "याद", "टाइमर", "note", "history", "हिस्ट्री", "लॉग", "log", "रिकॉर्ड", "रिकार्ड")
+    private val callNoise = listOf("टास्क", "task", "नोट", "अलार्म", "याद", "टाइमर", "note", "history", "हिस्ट्री", "लॉग", "log", "रिकॉर्ड", "रिकार्ड", "मैसेज", "message", "msg", "sms", "एसएमएस", "संदेश", "whatsapp", "व्हाट्सएप", "वाट्सएप")
 
     /** Forgiving call parser: "rahul ko fone kro", "call mummy", "पापा को फोन लगा दो" all work. */
     private fun looseCall(raw: String, words: List<String>): String? {
@@ -337,7 +354,7 @@ object Assistant {
         }
     }
 
-    private fun timeText(): String {
+    internal fun timeText(): String {
         val c = Calendar.getInstance()
         val h24 = c.get(Calendar.HOUR_OF_DAY); val m = c.get(Calendar.MINUTE)
         val h12 = if (h24 % 12 == 0) 12 else h24 % 12
@@ -347,7 +364,7 @@ object Assistant {
         return if (m == 0) "सर, अभी $period के $h12 बजे हैं।" else "सर, अभी $period के $h12 बजकर $m मिनट हुए हैं।"
     }
 
-    private fun dateText(): String {
+    internal fun dateText(): String {
         val c = Calendar.getInstance()
         return "सर, आज ${days[c.get(Calendar.DAY_OF_WEEK) - 1]}, ${c.get(Calendar.DAY_OF_MONTH)} " +
                 "${months[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR)} है।"
@@ -365,7 +382,7 @@ object Assistant {
         else -> "मुख्य भाषा हिंदी है। हिंदी और Hinglish समझो। सरल, स्वाभाविक हिंदी में उत्तर दो, जब तक अंग्रेज़ी न माँगी जाए।"
     }
 
-    private fun systemPrompt(store: Store): String {
+    internal fun systemPrompt(store: Store): String {
         val facts = if (store.memoryOn) store.facts() else emptyList()
         val now = java.text.SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", java.util.Locale("hi", "IN")).format(java.util.Date())
         return """
@@ -376,7 +393,7 @@ object Assistant {
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
-${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}वर्तमान समय: $now
+${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
 ${(if (store.memoryOn) store.learned() else emptyMap()).entries.take(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }

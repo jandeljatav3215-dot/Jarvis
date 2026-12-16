@@ -13,6 +13,10 @@ const val GREETING = "नमस्ते सर, JARVIS सिस्टम ऑ�
 
 data class Task(val text: String, val done: Boolean, val ts: Long)
 
+data class Diary(val text: String, val ts: Long)
+
+data class Expense(val amount: Double, val note: String, val ts: Long)
+
 data class Msg(val role: String, val text: String, val ts: Long = System.currentTimeMillis())
 
 /** Local memory: history, preferences, learned answers, facts. API key lives in encrypted storage. */
@@ -222,6 +226,80 @@ class Store(private val ctx: Context) {
     fun clearMemory() {
         p.edit().remove("learned").remove("facts").apply()
     }
+
+    // ---- diary / expenses / city / long-term summary ----
+    var city: String
+        get() = p.getString("city", "") ?: ""
+        set(v) { p.edit().putString("city", v.trim()).apply() }
+
+    var summary: String
+        get() = p.getString("summary", "") ?: ""
+        set(v) { p.edit().putString("summary", v.trim()).apply() }
+
+    var sumCount: Int
+        get() = p.getInt("sum_n", 0)
+        set(v) { p.edit().putInt("sum_n", v).apply() }
+
+    fun diary(): List<Diary> = try {
+        val a = JSONArray(p.getString("diary", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); Diary(o.getString("t"), o.optLong("ts")) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun saveDiary(l: List<Diary>) {
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("t", it.text).put("ts", it.ts)) }
+        p.edit().putString("diary", a.toString()).apply()
+    }
+
+    fun addDiary(t: String) { saveDiary((diary() + Diary(t.trim(), System.currentTimeMillis())).takeLast(500)) }
+    fun clearDiary() { saveDiary(emptyList()) }
+
+    fun expenses(): List<Expense> = try {
+        val a = JSONArray(p.getString("expenses", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); Expense(o.getDouble("a"), o.optString("n"), o.optLong("ts")) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun saveExpenses(l: List<Expense>) {
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("a", it.amount).put("n", it.note).put("ts", it.ts)) }
+        p.edit().putString("expenses", a.toString()).apply()
+    }
+
+    fun addExpense(amount: Double, note: String) { saveExpenses((expenses() + Expense(amount, note.trim(), System.currentTimeMillis())).takeLast(2000)) }
+
+    fun delLastExpense(): Expense? {
+        val l = expenses(); if (l.isEmpty()) return null
+        saveExpenses(l.dropLast(1)); return l.last()
+    }
+
+    fun clearExpenses() { saveExpenses(emptyList()) }
+
+    /** Backup text. API keys are deliberately NOT included. */
+    fun exportJson(): String {
+        val o = JSONObject().put("jarvis_backup", 1)
+        o.put("facts", JSONArray(facts()))
+        o.put("learned", JSONObject(learned()))
+        o.put("tasks", JSONArray(p.getString("tasks", "[]")))
+        o.put("diary", JSONArray(p.getString("diary", "[]")))
+        o.put("expenses", JSONArray(p.getString("expenses", "[]")))
+        o.put("city", city).put("summary", summary).put("call", userCall).put("instr", instructions)
+        return o.toString()
+    }
+
+    fun importJson(s: String): Boolean = try {
+        val o = JSONObject(s.trim())
+        if (!o.has("jarvis_backup")) false else {
+            val e = p.edit()
+            o.optJSONArray("facts")?.let { e.putString("facts", it.toString()) }
+            o.optJSONObject("learned")?.let { e.putString("learned", it.toString()) }
+            o.optJSONArray("tasks")?.let { e.putString("tasks", it.toString()) }
+            o.optJSONArray("diary")?.let { e.putString("diary", it.toString()) }
+            o.optJSONArray("expenses")?.let { e.putString("expenses", it.toString()) }
+            if (o.has("city")) e.putString("city", o.optString("city"))
+            if (o.has("summary")) e.putString("summary", o.optString("summary"))
+            if (o.has("call") && o.optString("call").isNotBlank()) e.putString("call", o.optString("call"))
+            if (o.has("instr")) e.putString("instr", o.optString("instr"))
+            e.apply(); true
+        }
+    } catch (ex: Exception) { false }
 
     companion object {
         /** Lowercase, strip punctuation, collapse spaces. */

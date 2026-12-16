@@ -3,6 +3,7 @@ package com.jarvis.ai
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +40,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 
 internal val Cyan = Color(0xFF00B7FF)
 internal val CyanSoft = Color(0xFF7FE3FF)
@@ -88,6 +91,15 @@ fun JarvisScreen() {
         else Jarvis.status.value = "संपर्कों की अनुमति नहीं मिली"
     }
     LaunchedEffect(permReq) { permReq?.let { contactsLauncher.launch(it) } }
+
+    var camFile by remember { mutableStateOf<File?>(null) }
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = camFile
+        if (ok && f != null) { val q = input; input = ""; Jarvis.submitImage(Uri.fromFile(f), q) }
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { val q = input; input = ""; Jarvis.submitImage(uri, q) }
+    }
 
     fun withMic(then: () -> Unit) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -154,7 +166,7 @@ fun JarvisScreen() {
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v9", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v10", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { showStudy = true }) { Text("📚", fontSize = 20.sp) }
             TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
         }
@@ -181,10 +193,27 @@ fun JarvisScreen() {
 
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = {
+                try {
+                    val dir = File(ctx.cacheDir, "images").apply { mkdirs() }
+                    val f = File(dir, "cap.jpg")
+                    camFile = f
+                    camLauncher.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".fp", f))
+                } catch (e: Exception) {
+                    Jarvis.status.value = "कैमरा नहीं खुल सका"
+                }
+            }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("📷 फ़ोटो से पूछो", fontSize = 12.sp) }
+            Spacer(Modifier.width(6.dp))
+            FilledTonalButton(onClick = {
+                try { galleryLauncher.launch("image/*") } catch (e: Exception) { Jarvis.status.value = "गैलरी नहीं खुल सकी" }
+            }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("🖼 गैलरी", fontSize = 12.sp) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("संदेश लिखिए…") },
+                placeholder = { Text("संदेश लिखिए या फ़ोटो का सवाल…") },
                 maxLines = 3,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() })
