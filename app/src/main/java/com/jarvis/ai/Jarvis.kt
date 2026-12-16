@@ -24,6 +24,9 @@ object Jarvis {
     val busy = MutableStateFlow(false)
     val status = MutableStateFlow("")
     val autoListen = MutableStateFlow(false)
+    val permRequest = MutableStateFlow<Array<String>?>(null)
+    var permRetry: String? = null
+    var pendingCall: Contacts.C? = null
 
     @Volatile var appVisible = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -61,12 +64,14 @@ object Jarvis {
         add(Msg("assistant", GREETING))
     }
 
-    fun submit(text: String, fromBackground: Boolean = false, onDone: () -> Unit = {}) {
+    fun submit(text: String, fromBackground: Boolean = false, showUser: Boolean = true, onDone: () -> Unit = {}) {
         val t = text.trim()
         if (t.isEmpty()) { onDone(); return }
         val history = messages.value
-        add(Msg("user", t))
-        store.noteUsage()
+        if (showUser) {
+            add(Msg("user", t))
+            store.noteUsage()
+        }
         busy.value = true
         scope.launch {
             val reply = try {
@@ -75,6 +80,7 @@ object Jarvis {
                 Reply("क्षमा करें सर, एक त्रुटि हुई।")
             }
             var out = reply.text
+            if (reply.perms != null) { permRetry = t; permRequest.value = reply.perms }
             reply.launch?.let { out = launch(it, reply, fromBackground) }
             add(Msg("assistant", out))
             busy.value = false

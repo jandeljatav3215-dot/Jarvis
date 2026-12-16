@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.Manifest
+import androidx.core.content.ContextCompat
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -13,7 +15,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import java.util.Calendar
 
-data class Reply(val text: String, val launch: Intent? = null, val label: String = "")
+data class Reply(val text: String, val launch: Intent? = null, val label: String = "", val perms: Array<String>? = null)
 
 object Assistant {
     private val days = arrayOf("रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार")
@@ -71,7 +73,15 @@ object Assistant {
             else Reply("सर, मुझे यह याद है: " + f.joinToString("। "))
         }
 
+        Jarvis.pendingCall?.let { pc ->
+            Jarvis.pendingCall = null
+            if (listOf("हाँ", "हां", "हा", "yes", "ok", "ओके", "ठीक है", "कर दो", "लगाओ", "कॉल करो", "जी").any { n == it || n.startsWith("$it ") })
+                return callReply(ctx, pc)
+            if (listOf("नहीं", "ना", "no", "रुको", "रहने दो", "cancel", "छोड़ो", "मत").any { n == it || n.startsWith("$it ") })
+                return Reply("ठीक है सर, कॉल रद्द कर दी।")
+        }
         Skills.handle(raw, n, words)?.let { return it }
+        callCmd(ctx, raw)?.let { return it }
 
         // ---- greeting / identity ----
         if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING + Skills.pendingNote())
@@ -197,6 +207,37 @@ object Assistant {
                 Reply("सर, NFC पैनल खोल रहा हूँ। $note", Intent(Settings.Panel.ACTION_NFC), "NFC")
             else -> null
         }
+    }
+
+    private val callRe1 = Regex("^(.+?)\\s+(?:को|से बात)\\s*(?:फोन|फ़ोन|कॉल|call)?\\s*(?:लगाओ|लगा दो|लगाना|करो|कर दो|करना|कराओ|करवाओ)$", RegexOption.IGNORE_CASE)
+    private val callRe2 = Regex("^(?:call|dial|कॉल करो|फोन करो|फोन लगाओ|कॉल लगाओ)\\s+(.+?)(?:\\s+को)?$", RegexOption.IGNORE_CASE)
+
+    private fun callCmd(ctx: Context, raw: String): Reply? {
+        val r = raw.trim().trimEnd('।', '.', '?', '!')
+        val name = (callRe1.find(r) ?: callRe2.find(r))?.groupValues?.get(1)?.trim() ?: return null
+        if (name.isEmpty() || name.count { it.isDigit() } >= 5) return null   // phone numbers go to the dialer branch
+        val perm = Manifest.permission.READ_CONTACTS
+        if (ContextCompat.checkSelfPermission(ctx, perm) != PackageManager.PERMISSION_GRANTED) {
+            return Reply("सर, नाम से कॉल करने के लिए मुझे संपर्कों और फ़ोन की अनुमति चाहिए। अगली स्क्रीन पर अनुमति दीजिए।",
+                perms = arrayOf(perm, Manifest.permission.CALL_PHONE))
+        }
+        val f = Contacts.find(ctx, name)
+        return when {
+            f.matches.isEmpty() -> Reply("सर, मुझे \"$name\" नाम का कोई संपर्क नहीं मिला। संपर्क में वही नाम होना चाहिए जो आप बोल रहे हैं।")
+            f.matches.size > 1 -> Reply("सर, कई संपर्क मिले: " + f.matches.take(4).joinToString(", ") { it.name } + "। पूरा नाम बोलिए।")
+            f.exact -> callReply(ctx, f.matches[0])
+            else -> {
+                Jarvis.pendingCall = f.matches[0]
+                Reply("सर, क्या मैं ${f.matches[0].name} को कॉल करूँ? हाँ या नहीं बोलिए।")
+            }
+        }
+    }
+
+    private fun callReply(ctx: Context, c: Contacts.C): Reply {
+        val uri = Uri.parse("tel:" + Uri.encode(c.number))
+        val canCall = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        return if (canCall) Reply("ठीक है सर, ${c.name} को कॉल लगा रहा हूँ।", Intent(Intent.ACTION_CALL, uri), "कॉल")
+        else Reply("सर, फ़ोन की अनुमति नहीं है, इसलिए ${c.name} का नंबर डायलर में खोल रहा हूँ। हरा बटन आपको दबाना होगा।", Intent(Intent.ACTION_DIAL, uri), "डायलर")
     }
 
     private suspend fun askAi(gem: Boolean, key: String, store: Store, h: List<Msg>): String {

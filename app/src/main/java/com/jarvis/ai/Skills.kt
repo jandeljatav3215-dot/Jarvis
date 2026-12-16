@@ -12,6 +12,7 @@ object Skills {
         mathCmd(raw, n, words)?.let { return it }
         seriesCmd(raw)?.let { return it }
         smallTalk(n)?.let { return Reply(it) }
+        Study.lookup(n)?.let { return Reply(it) }
         kb(n)?.let { return Reply(it) }
         return null
     }
@@ -260,6 +261,7 @@ object Skills {
             has(n, "तुम्हारा नाम", "आपका नाम", "your name") -> "मेरा नाम JARVIS है सर।"
             has(n, "क्या कर सकते हो", "what can you do", "तुम क्या क्या", "क्या क्या कर सकते") ->
                 "सर, मैं गणित, बुनियादी विज्ञान और सामाजिक विज्ञान के सवाल, संख्या के पैटर्न, टास्क और नोट, अलार्म और टाइमर, ऐप खोलना और टॉर्च संभाल सकता हूँ। बाकी सवालों के लिए इंटरनेट से AI की मदद लेता हूँ।"
+            has(n, "फॉर्मूला सूची", "पढ़ाई", "पढ़ना है", "study") -> "सर, ऊपर 📚 बटन से कक्षा 12 की भौतिकी, रसायन और जीव विज्ञान की ऑफ़लाइन सामग्री खुलती है। किसी भी फॉर्मूले या अभिक्रिया का नाम बोलकर भी पूछ सकते हैं।"
             has(n, "चुटकुला", "joke", "जोक") -> jokes.random()
             else -> null
         }

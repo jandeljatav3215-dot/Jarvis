@@ -69,6 +69,7 @@ fun JarvisScreen() {
     val status by Jarvis.status.collectAsState()
     var input by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showStudy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val listState = rememberLazyListState()
 
@@ -77,6 +78,16 @@ fun JarvisScreen() {
         else Jarvis.status.value = "माइक्रोफ़ोन अनुमति आवश्यक है"
         pending = null
     }
+
+    val permReq by Jarvis.permRequest.collectAsState()
+    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val retry = Jarvis.permRetry
+        Jarvis.permRequest.value = null
+        Jarvis.permRetry = null
+        if (retry != null && res[Manifest.permission.READ_CONTACTS] == true) Jarvis.submit(retry, showUser = false)
+        else Jarvis.status.value = "संपर्कों की अनुमति नहीं मिली"
+    }
+    LaunchedEffect(permReq) { permReq?.let { contactsLauncher.launch(it) } }
 
     fun withMic(then: () -> Unit) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -139,11 +150,12 @@ fun JarvisScreen() {
         else -> if (status.isNotEmpty()) status else "तैयार"
     }
 
-    if (showSettings) { SettingsScreen { showSettings = false } } else Column(
+    if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S v7", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("J.A.R.V.I.S v8", color = Cyan, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { showStudy = true }) { Text("📚", fontSize = 20.sp) }
             TextButton(onClick = { showSettings = true }) { Text("⚙", color = Cyan, fontSize = 22.sp) }
         }
 
