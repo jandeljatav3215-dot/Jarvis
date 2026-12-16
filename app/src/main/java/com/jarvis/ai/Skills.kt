@@ -314,5 +314,37 @@ object Skills {
         "ताजमहल.*(किसने|बनवाया)|ताज महल.*(किसने|बनवाया)" to "ताजमहल मुग़ल बादशाह शाहजहाँ ने अपनी पत्नी मुमताज़ महल की याद में बनवाया था।"
     ).map { Regex(it.first) to it.second }
 
-    private fun kb(n: String): String? = facts.firstOrNull { it.first.containsMatchIn(n) }?.second
+    /** Turns a simple pattern like "पानी.*(सूत्र|formula)" into plain phrases ("पानी सूत्र", "पानी formula"). */
+    private fun expand(p: String): List<String> {
+        val out = ArrayList<String>()
+        for (alt in splitTop(p)) {
+            val m = Regex("\\(([^()]*)\\)").find(alt)
+            if (m == null) out.add(alt) else m.groupValues[1].split("|").forEach { g ->
+                out.addAll(expand(alt.replaceRange(m.range, g)))
+            }
+        }
+        return out.map { it.replace(".*", " ").replace(Regex("[?+*\\\\^$.]"), " ").replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun splitTop(p: String): List<String> {
+        val parts = ArrayList<String>(); var depth = 0; val sb = StringBuilder()
+        for (ch in p) {
+            when {
+                ch == '(' -> { depth++; sb.append(ch) }
+                ch == ')' -> { depth--; sb.append(ch) }
+                ch == '|' && depth == 0 -> { parts.add(sb.toString()); sb.setLength(0) }
+                else -> sb.append(ch)
+            }
+        }
+        parts.add(sb.toString())
+        return parts
+    }
+
+    private val factIdx: Fuzzy.Idx<String> by lazy {
+        Fuzzy.Idx(facts.flatMap { (re, ans) -> expand(re.pattern).map { it to ans } })
+    }
+
+    private fun kb(n: String): String? =
+        facts.firstOrNull { it.first.containsMatchIn(n) }?.second
+            ?: (if (n.length <= 80) factIdx.best(n, 0.75) else null)
 }

@@ -145,10 +145,19 @@ class Voice(private val app: Context) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
+                // No internet: ask for the on-device (offline) recogniser; needs the Hindi offline pack from the Google app.
+                if (!online()) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
             listening.value = true
             r.startListening(i)
         }
+    }
+
+    fun online(): Boolean = try {
+        val cm = app.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) {
+        true
     }
 
     private fun finish(r: SpeechRecognizer) {
@@ -168,9 +177,10 @@ class Voice(private val app: Context) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "कुछ सुनाई नहीं दिया, फिर बोलिए"
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "माइक्रोफ़ोन अनुमति आवश्यक है"
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-            SpeechRecognizer.ERROR_SERVER -> "स्पीच सेवा के लिए इंटरनेट चाहिए"
+            SpeechRecognizer.ERROR_SERVER -> "इंटरनेट नहीं है और ऑफ़लाइन Hindi पैक नहीं मिला। Google ऐप > सेटिंग्स > वॉइस > ऑफ़लाइन स्पीच रिकग्निशन से Hindi डाउनलोड करें, या सवाल टाइप करें"
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "रिकग्नाइज़र व्यस्त है, फिर प्रयास करें"
-            11, 12, 13 -> "Hindi स्पीच पैक उपलब्ध नहीं है"
+            12, 13 -> "ऑफ़लाइन Hindi पैक नहीं है। Google ऐप > सेटिंग्स > वॉइस > ऑफ़लाइन स्पीच रिकग्निशन से Hindi डाउनलोड करें"
+            11 -> "स्पीच सेवा बंद हो गई, फिर प्रयास करें"
             else -> "आवाज़ पहचान में त्रुटि ($code)"
         }
     }

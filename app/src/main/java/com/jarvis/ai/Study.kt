@@ -33,9 +33,19 @@ object Study {
         return best
     }
 
+    private val idx: Fuzzy.Idx<StudyEntry> by lazy {
+        Fuzzy.Idx(entries.flatMap { en -> (en.keys + en.title).map { it to en } })
+    }
+
+    private fun fmt(en: StudyEntry) = "(${subjectName(en.subject)}) ${en.title}\n${en.body}"
+
+    /** Exact key phrase first, then a forgiving match that tolerates typos, short questions and Hinglish spelling. */
     fun lookup(n: String): String? {
         if (n.length > 90) return null
-        val en = find(n) ?: return null
-        return "(${subjectName(en.subject)}) ${en.title}\n${en.body}"
+        val en = find(n) ?: idx.best(n, 0.75) ?: return null
+        return fmt(en)
     }
+
+    /** Closest topics for a question that did not match well. */
+    fun suggest(n: String, k: Int = 3): List<StudyEntry> = if (n.length > 120) emptyList() else idx.suggest(n, k, 0.4)
 }

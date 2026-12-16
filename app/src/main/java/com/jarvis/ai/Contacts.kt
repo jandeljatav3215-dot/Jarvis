@@ -69,7 +69,7 @@ object Contacts {
     fun find(ctx: Context, query: String): Found {
         val q = query.trim().lowercase()
         val all = all(ctx)
-        val names = (aliases[q] ?: emptyList()) + q
+        val names = (aliases[q] ?: aliases.entries.firstOrNull { q in it.value }?.value ?: emptyList()) + q
         // 1) exact name or alias match
         val exact = all.filter { c -> names.any { it.equals(c.name.trim(), ignoreCase = true) } }
         if (exact.isNotEmpty()) return Found(distinctByName(exact), true)
@@ -81,7 +81,7 @@ object Contacts {
         if (sk.isEmpty()) return Found(emptyList(), false)
         val fuzzy = all.filter { c ->
             val tokens = c.name.split(" ", ".", "-").filter { it.isNotBlank() }
-            tokens.any { t -> skeleton(t) in sk } || skeleton(c.name) in sk
+            tokens.any { t -> skeleton(t) in sk || names.any { nm -> Fuzzy.same(t, nm) } } || skeleton(c.name) in sk
         }
         return Found(distinctByName(fuzzy), false)
     }

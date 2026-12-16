@@ -45,25 +45,27 @@ object Assistant {
     private val timerRe = Regex("(\\d+)\\s*(मिनट|minutes?|mins?|सेकंड|सेकेंड|seconds?|secs?|घंटे|घंटा|hours?)", RegexOption.IGNORE_CASE)
 
     suspend fun respond(ctx: Context, input: String, history: List<Msg>): Reply {
-        val raw = input.trim()
+        val original = input.trim()
+        val raw = Canon.apply(original)          // typos / Roman-Hindi command words -> standard forms
         val n = Store.norm(raw)
+        val nOrig = Store.norm(original)
         val words = n.split(" ").filter { it.isNotEmpty() }
         val store = Jarvis.store
 
-        // ---- teaching & memory ----
-        (teachRe1.find(raw) ?: teachRe2.find(raw))?.let {
+        // ---- teaching & memory (uses the exact words the user typed) ----
+        (teachRe1.find(original) ?: teachRe2.find(original))?.let {
             val q = it.groupValues[1].trim(); val a = it.groupValues[2].trim()
             if (q.isNotEmpty() && a.isNotEmpty()) {
                 store.teach(q, a)
                 return Reply("ठीक है सर, मैंने सीख लिया।")
             }
         }
-        rememberRe.find(raw)?.let {
+        rememberRe.find(original)?.let {
             store.addFact(it.groupValues[1])
             return Reply("ठीक है सर, मैं याद रखूँगा।")
         }
 
-        nameRe.find(raw)?.let {
+        nameRe.find(original)?.let {
             store.addFact("उपयोगकर्ता का नाम ${it.groupValues[1].trim()} है")
             return Reply("ठीक है सर, मैं याद रखूँगा।")
         }
@@ -80,8 +82,9 @@ object Assistant {
             if (listOf("नहीं", "ना", "no", "रुको", "रहने दो", "cancel", "छोड़ो", "मत").any { n == it || n.startsWith("$it ") })
                 return Reply("ठीक है सर, कॉल रद्द कर दी।")
         }
-        Skills.handle(raw, n, words)?.let { return it }
         callCmd(ctx, raw)?.let { return it }
+        phoneCmd(ctx, n, words)?.let { return it }
+        Skills.handle(raw, n, words)?.let { return it }
 
         // ---- greeting / identity ----
         if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING + Skills.pendingNote())
@@ -159,22 +162,74 @@ object Assistant {
         // ---- taught answers ----
         val learned = store.learned()
         learned[n]?.let { return Reply(it) }
-        learned.entries.firstOrNull { it.key.length >= 4 && n.contains(it.key) }?.let { return Reply(it.value) }
+        learned[nOrig]?.let { return Reply(it) }
+        learned.entries.firstOrNull { it.key.length >= 4 && (n.contains(it.key) || nOrig.contains(it.key)) }?.let { return Reply(it.value) }
+        if (learned.isNotEmpty() && n.length <= 80) {
+            Fuzzy.Idx(learned.entries.map { it.key to it.value }).best(nOrig, 0.75)?.let { return Reply(it) }
+        }
 
         // ---- AI brain ----
         val gem = store.provider == "gemini"
         val key = if (gem) store.geminiKey else store.apiKey
         if (key.isBlank()) {
             val which = if (gem) "Gemini" else "Claude"
-            return Reply("सर, AI ब्रेन के लिए $which API Key चाहिए। सेटिंग्स में जोड़िए। तब तक मैं समय, तारीख, ऐप खोलना, टॉर्च, टाइमर और सिखाए हुए उत्तर संभाल सकता हूँ।")
+            return Reply("सर, AI ब्रेन के लिए $which API Key चाहिए। सेटिंग्स में जोड़िए। तब तक मैं ऑफ़लाइन सवाल, कॉल, ऐप, टॉर्च, टाइमर और सिखाए हुए उत्तर संभाल सकता हूँ।" + didYouMean(nOrig, n))
         }
-        if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है। अभी मैं केवल ऑफ़लाइन कमांड संभाल सकता हूँ।")
+        if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है, इसलिए यह सवाल मैं ऑफ़लाइन नहीं समझ पाया।" + didYouMean(nOrig, n))
         return try {
-            val h = history.takeLast(12) + Msg("user", raw)
+            val h = history.takeLast(12) + Msg("user", original)
             Reply(askAi(gem, key, store, h))
         } catch (e: ClaudeException) {
-            Reply(e.userMessage)
+            Reply(e.userMessage + didYouMean(nOrig, n))
         }
+    }
+
+    /** When nothing matched, offer the closest offline topics instead of a dead end. */
+    private fun didYouMean(vararg qs: String): String {
+        val seen = LinkedHashMap<String, String>()
+        for (q in qs.distinct()) Study.suggest(q, 3).forEach { seen.putIfAbsent(it.title, it.title) }
+        if (seen.isEmpty()) return ""
+        return " क्या आप इनमें से कोई पूछ रहे हैं: " + seen.values.take(3).joinToString(", ") + "? नाम बोलिए, मैं ऑफ़लाइन बता दूँगा।"
+    }
+
+    // ---- small offline phone helpers ----
+    private val pronouns = setOf("मुझसे", "मुझे", "मेरे", "मेरी", "तुमसे", "तुम", "आप", "आपसे", "मुझको", "me", "mujhse", "tumse", "आपको", "तुमको")
+    private val callFill = setOf(
+        "को", "से", "कॉल", "call", "फोन", "dial", "करो", "लगाओ", "लगा", "दो", "कर", "दे", "दीजिए", "कीजिए", "बात", "करना", "कराओ", "करवाओ",
+        "please", "plz", "जी", "ज़रा", "जरा", "सीधे", "direct", "मिलाओ", "मिला", "लगाना", "प्लीज़", "प्लीज", "तुरंत", "अभी", "नंबर", "number", "पर"
+    )
+    private val callVerbs = setOf("करो", "लगाओ", "लगा", "मिलाओ", "मिला", "कर", "कराओ", "करवाओ", "करना", "लगाना", "दो", "दे", "dial", "call")
+    private val callNoise = listOf("टास्क", "task", "नोट", "अलार्म", "याद", "टाइमर", "note", "history", "हिस्ट्री", "लॉग", "log", "रिकॉर्ड", "रिकार्ड")
+
+    /** Forgiving call parser: "rahul ko fone kro", "call mummy", "पापा को फोन लगा दो" all work. */
+    private fun looseCall(raw: String, words: List<String>): String? {
+        if (words.size !in 2..7) return null
+        if (words.none { it in setOf("कॉल", "call", "फोन", "dial", "बात") }) return null
+        if (words.none { it in callVerbs }) return null
+        if (callNoise.any { w -> words.any { it.contains(w) } }) return null
+        if (raw.count { it.isDigit() } >= 5) return null
+        val rest = words.filter { it !in callFill }
+        if (rest.isEmpty() || rest.any { it in pronouns }) return null
+        return rest.joinToString(" ")
+    }
+
+    private fun phoneCmd(ctx: Context, n: String, words: List<String>): Reply? {
+        if (words.size > 7) return null
+        fun any(vararg k: String) = k.any { n.contains(it) }
+        if (any("बैटरी") && any("कितनी", "कितना", "लेवल", "प्रतिशत", "percent", "kitni") && !any("सेवर")) {
+            val bi = ctx.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lvl = bi?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = bi?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (lvl >= 0) {
+                val pct = lvl * 100 / scale
+                val st = bi?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                val chg = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL
+                return Reply("सर, बैटरी $pct प्रतिशत है" + (if (chg) " और चार्ज हो रही है।" else "।"))
+            }
+        }
+        if (any("सिक्का", "टॉस", "toss", "coin", "हेड या टेल", "सिक्के")) return Reply(if ((0..1).random() == 0) "सर, चित आया है।" else "सर, पट आया है।")
+        if (any("पासा", "dice", "डाइस") ) return Reply("सर, पासे पर ${(1..6).random()} आया है।")
+        return null
     }
 
     private fun has(n: String, vararg k: String) = k.any { n.contains(it) }
@@ -214,7 +269,8 @@ object Assistant {
 
     private fun callCmd(ctx: Context, raw: String): Reply? {
         val r = raw.trim().trimEnd('।', '.', '?', '!')
-        val name = (callRe1.find(r) ?: callRe2.find(r))?.groupValues?.get(1)?.trim() ?: return null
+        val rw = Store.norm(r).split(" ").filter { it.isNotEmpty() }
+        val name = (callRe1.find(r) ?: callRe2.find(r))?.groupValues?.get(1)?.trim() ?: looseCall(r, rw) ?: return null
         if (name.isEmpty() || name.count { it.isDigit() } >= 5) return null   // phone numbers go to the dialer branch
         val perm = Manifest.permission.READ_CONTACTS
         if (ContextCompat.checkSelfPermission(ctx, perm) != PackageManager.PERMISSION_GRANTED) {

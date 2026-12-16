@@ -128,6 +128,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     Text("बोलने की गति", color = Color.White, fontSize = 13.sp)
                     Slider(rate, { rate = it; s.rate = it }, valueRange = 0.5f..1.5f)
                     Button(onClick = { Jarvis.voice.speak("नमस्ते, मैं JARVIS हूँ। यह मेरी आवाज़ है।") }) { Text("आवाज़ सुनें") }
+                    Note("बिना इंटरनेट के माइक चलाने के लिए: Google ऐप खोलिए > प्रोफ़ाइल > सेटिंग्स > वॉइस > ऑफ़लाइन स्पीच रिकग्निशन > Hindi (भारत) डाउनलोड कीजिए। एक बार डाउनलोड के बाद माइक बिना नेट के भी सुनेगा।")
                     if (!Jarvis.voice.hindiVoiceOk)
                         Note("Hindi आवाज़ नहीं मिली। फ़ोन सेटिंग्स > Text-to-speech में Hindi डेटा इंस्टॉल कीजिए।")
                 }
