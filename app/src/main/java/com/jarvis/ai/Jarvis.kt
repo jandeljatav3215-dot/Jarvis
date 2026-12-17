@@ -23,6 +23,7 @@ object Jarvis {
 
     val messages = MutableStateFlow<List<Msg>>(emptyList())
     val busy = MutableStateFlow(false)
+    val openEditor = MutableStateFlow(false)
     val status = MutableStateFlow("")
     val autoListen = MutableStateFlow(false)
     val permRequest = MutableStateFlow<Array<String>?>(null)

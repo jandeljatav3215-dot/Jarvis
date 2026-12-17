@@ -34,6 +34,14 @@ object AppLinks {
         if (words.size > 18) return null
         val low = tokens(original).map { clean(it) }
 
+        // ---------------- Photo editor ----------------
+        if (words.size <= 8 && hw(words, "फोटो", "फ़ोटो", "photo", "image", "चित्र", "तस्वीर", "पिक्चर", "picture") &&
+            hw(words, "एडिट", "edit", "एडिटर", "editor", "सुधारो", "बदलो", "filter", "फिल्टर", "फ़िल्टर") &&
+            !hw(words, "पूछो", "बताओ", "क्या")) {
+            Jarvis.openEditor.value = true
+            return Reply("सर, फ़ोटो एडिटर खोल रहा हूँ।")
+        }
+
         // ---------------- YouTube ----------------
         val ytW = hw(words, "youtube", "यूट्यूब", "यूटयूब", "yutub", "utube")
         val playW = hw(words, "चलाओ", "play", "सर्च", "search", "खोजो", "ढूंढो", "ढूँढो", "dhundo", "देखना", "देखूँगा", "सुनाओ", "लगाओ", "बजाओ", "chalao", "लगा")

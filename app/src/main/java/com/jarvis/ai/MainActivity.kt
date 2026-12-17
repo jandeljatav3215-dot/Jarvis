@@ -92,6 +92,9 @@ fun JarvisScreen() {
     var input by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var showStudy by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    val openEditor by Jarvis.openEditor.collectAsState()
+    LaunchedEffect(openEditor) { if (openEditor) { showEditor = true; Jarvis.openEditor.value = false } }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val listState = rememberLazyListState()
 
@@ -210,10 +213,10 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार · v14"
+        else -> if (status.isNotEmpty()) status else "तैयार · v15"
     }
 
-    if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else Column(
+    if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -285,8 +288,8 @@ fun JarvisScreen() {
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = {
                 try {
                     val dir = File(ctx.cacheDir, "images").apply { mkdirs() }
                     dir.listFiles()?.forEach { it.delete() }
@@ -296,10 +299,16 @@ fun JarvisScreen() {
                 } catch (e: Exception) {
                     Jarvis.status.value = "कैमरा नहीं खुल सका"
                 }
-            }, modifier = Modifier.size(40.dp)) { CameraIcon(Cyan, 24.dp) }
-            IconButton(onClick = {
+            }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { CameraIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("फ़ोटो", fontSize = 12.sp) }
+            FilledTonalButton(onClick = {
                 try { galleryLauncher.launch("image/*") } catch (e: Exception) { Jarvis.status.value = "गैलरी नहीं खुल सकी" }
-            }, modifier = Modifier.size(40.dp)) { ImageIcon(Cyan, 24.dp) }
+            }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { ImageIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("गैलरी", fontSize = 12.sp) }
+            FilledTonalButton(onClick = { showEditor = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                EditIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("एडिटर", fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.weight(1f),

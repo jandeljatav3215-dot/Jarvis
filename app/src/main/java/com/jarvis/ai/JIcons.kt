@@ -139,3 +139,19 @@ fun CloseIcon(color: Color, size: Dp = 20.dp) = Canvas(Modifier.size(size)) {
     drawLine(color, Offset(w * 0.25f, w * 0.25f), Offset(w * 0.75f, w * 0.75f), sw, StrokeCap.Round)
     drawLine(color, Offset(w * 0.75f, w * 0.25f), Offset(w * 0.25f, w * 0.75f), sw, StrokeCap.Round)
 }
+
+@Composable
+fun EditIcon(color: Color, size: Dp = 24.dp) = Canvas(Modifier.size(size)) {
+    val w = this.size.width
+    val sw = w * 0.08f
+    val pencil = Path().apply {
+        moveTo(w * 0.18f, w * 0.82f)
+        lineTo(w * 0.22f, w * 0.62f)
+        lineTo(w * 0.64f, w * 0.20f)
+        lineTo(w * 0.80f, w * 0.36f)
+        lineTo(w * 0.38f, w * 0.78f)
+        close()
+    }
+    drawPath(pencil, color, style = Stroke(sw, join = StrokeJoin.Round))
+    drawLine(color, Offset(w * 0.56f, w * 0.28f), Offset(w * 0.72f, w * 0.44f), sw, StrokeCap.Round)
+}
