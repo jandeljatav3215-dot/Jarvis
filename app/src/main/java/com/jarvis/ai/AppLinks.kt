@@ -34,6 +34,18 @@ object AppLinks {
         if (words.size > 18) return null
         val low = tokens(original).map { clean(it) }
 
+        // ---------------- Web search ----------------
+        val netW = hw(words, "वेब", "web", "इंटरनेट", "internet", "नेट", "net", "ऑनलाइन", "online")
+        val findW = hw(words, "खोजो", "सर्च", "search", "ढूंढो", "ढूँढो", "dhundo", "देखो", "पता", "khojo", "dekho")
+        if (netW && findW && words.size <= 14) {
+            val q = rest(original, setOf(
+                "वेब", "web", "इंटरनेट", "internet", "नेट", "net", "ऑनलाइन", "online", "पर", "पे", "par", "pe", "में", "खोजो", "सर्च", "search", "ढूंढो", "ढूँढो", "dhundo", "देखो",
+                "पता", "करो", "karo", "कर", "के", "बारे", "bare", "में", "से", "मुझे", "mujhe", "khojo", "dekho", "for", "on", "about", "का", "की", "ka", "ki", "है", "hai", "kya", "क्या"
+            ))
+            if (q.isEmpty()) return Reply("सर, इंटरनेट पर क्या खोजूँ?")
+            return Reply(Web.search(q))
+        }
+
         // ---------------- Photo editor ----------------
         if (words.size <= 8 && hw(words, "फोटो", "फ़ोटो", "photo", "image", "चित्र", "तस्वीर", "पिक्चर", "picture") &&
             hw(words, "एडिट", "edit", "एडिटर", "editor", "सुधारो", "बदलो", "filter", "फिल्टर", "फ़िल्टर") &&

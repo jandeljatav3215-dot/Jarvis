@@ -10,7 +10,19 @@ import java.net.URL
 import java.net.UnknownHostException
 
 object GeminiClient {
-    suspend fun chat(apiKey: String, model: String, system: String, history: List<Msg>): String =
+    suspend fun chat(apiKey: String, model: String, system: String, history: List<Msg>, web: Boolean = false): String =
+        chatFull(apiKey, model, system, history, web).first
+
+    /** Returns the answer and whether it was really grounded in a Google Search. Falls back to a plain answer if search is refused. */
+    suspend fun chatFull(apiKey: String, model: String, system: String, history: List<Msg>, web: Boolean): Pair<String, Boolean> {
+        return try {
+            call(apiKey, model, system, history, web)
+        } catch (e: ClaudeException) {
+            if (web && (e.userMessage.contains("अमान्य") || e.userMessage.contains("सीमा"))) call(apiKey, model, system, history, false) else throw e
+        }
+    }
+
+    private suspend fun call(apiKey: String, model: String, system: String, history: List<Msg>, web: Boolean): Pair<String, Boolean> =
         withContext(Dispatchers.IO) {
             val merged = ArrayList<Pair<String, String>>()
             for (m in history) {
@@ -30,6 +42,7 @@ object GeminiClient {
                 .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                 .put("contents", contents)
                 .put("generationConfig", JSONObject().put("maxOutputTokens", 1024))
+            if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
 
             var conn: HttpURLConnection? = null
             try {
@@ -48,11 +61,25 @@ object GeminiClient {
                 val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 when {
                     code in 200..299 -> {
-                        val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
-                            .getJSONObject("content").getJSONArray("parts")
+                        val cand = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
+                        val parts = cand.getJSONObject("content").getJSONArray("parts")
                         val sb = StringBuilder()
                         for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
-                        sb.toString().trim().ifEmpty { throw ClaudeException("सर, मुझे कोई उत्तर प्राप्त नहीं हुआ।") }
+                        val answer = sb.toString().trim().ifEmpty { throw ClaudeException("सर, मुझे कोई उत्तर प्राप्त नहीं हुआ।") }
+                        var grounded = false
+                        var srcLine = ""
+                        if (web) {
+                            val gm = cand.optJSONObject("groundingMetadata")
+                            val chunks = gm?.optJSONArray("groundingChunks")
+                            if (chunks != null && chunks.length() > 0) {
+                                grounded = true
+                                val names = (0 until minOf(3, chunks.length())).mapNotNull { i ->
+                                    chunks.getJSONObject(i).optJSONObject("web")?.optString("title")?.takeIf { t -> t.isNotBlank() }
+                                }.distinct()
+                                if (names.isNotEmpty()) srcLine = "\n(स्रोत: " + names.joinToString(", ") + ")"
+                            } else if (gm?.optJSONArray("webSearchQueries") != null) grounded = true
+                        }
+                        Pair(answer + srcLine, grounded)
                     }
                     code == 400 || code == 401 || code == 403 -> throw ClaudeException("सर, Gemini API Key अमान्य है या अनुमति नहीं है। सेटिंग्स में जाँचिए।")
                     code == 404 -> throw ClaudeException("सर, चुना हुआ मॉडल उपलब्ध नहीं है। सेटिंग्स में मॉडल का नाम जाँचिए।")

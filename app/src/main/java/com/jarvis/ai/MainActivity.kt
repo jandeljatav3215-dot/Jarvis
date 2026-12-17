@@ -118,6 +118,7 @@ fun JarvisScreen() {
     var pendingImage by remember { mutableStateOf<Uri?>(null) }
     var showAll by remember { mutableStateOf(false) }
     var aiMode by remember { mutableIntStateOf(Jarvis.store.aiMode) }
+    var webOn by remember { mutableStateOf(Jarvis.store.webSearch) }
     val scope = rememberCoroutineScope()
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = camFile
@@ -213,7 +214,7 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार · v15"
+        else -> if (status.isNotEmpty()) status else "तैयार · v16"
     }
 
     if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
@@ -243,13 +244,25 @@ fun JarvisScreen() {
                 )
             }
             Spacer(Modifier.width(4.dp))
-            IconButton(modifier = Modifier.size(38.dp), onClick = {
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (webOn) Cyan.copy(alpha = 0.18f) else Panel)
+                    .border(1.dp, if (webOn) Cyan else Color.Gray, RoundedCornerShape(50))
+                    .clickable {
+                        webOn = !webOn
+                        Jarvis.store.webSearch = webOn
+                        Jarvis.status.value = if (webOn) "वेब सर्च चालू: AI के जवाब Google Search से जाँचे जाएँगे" else "वेब सर्च बंद"
+                    }
+            ) {
+                Text("वेब", color = if (webOn) CyanSoft else Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+            }
+            IconButton(modifier = Modifier.size(34.dp), onClick = {
                 if (speaking) Jarvis.voice.stopSpeaking()
                 else msgs.lastOrNull { it.role == "assistant" }?.let { Jarvis.voice.speak(it.text) }
             }) { SpeakerIcon(if (speaking) Cyan else CyanSoft, muted = speaking, size = 22.dp) }
-            IconButton(modifier = Modifier.size(38.dp), onClick = { showAll = !showAll }) { HistoryIcon(if (showAll) Cyan else CyanSoft, 22.dp) }
-            IconButton(modifier = Modifier.size(38.dp), onClick = { showStudy = true }) { BookIcon(CyanSoft, 22.dp) }
-            IconButton(modifier = Modifier.size(38.dp), onClick = { showSettings = true }) { GearIcon(CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { showAll = !showAll }) { HistoryIcon(if (showAll) Cyan else CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { showStudy = true }) { BookIcon(CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { showSettings = true }) { GearIcon(CyanSoft, 22.dp) }
         }
 
         Orb(state, Modifier.fillMaxWidth().height(190.dp))

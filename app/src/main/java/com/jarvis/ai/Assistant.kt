@@ -344,7 +344,7 @@ object Assistant {
     }
 
     private suspend fun askAi(gem: Boolean, key: String, store: Store, h: List<Msg>): String {
-        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
+        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h, store.webSearch)
         else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
         return try {
             once()
