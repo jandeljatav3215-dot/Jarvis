@@ -40,9 +40,9 @@ object Study {
     private fun fmt(en: StudyEntry) = "(${subjectName(en.subject)}) ${en.title}\n${en.body}"
 
     /** Exact key phrase first, then a forgiving match that tolerates typos, short questions and Hinglish spelling. */
-    fun lookup(n: String): String? {
+    fun lookup(n: String, fuzzy: Boolean = true): String? {
         if (n.length > 90) return null
-        val en = find(n) ?: idx.best(n, 0.75) ?: return null
+        val en = find(n) ?: (if (fuzzy && n.split(" ").any { it.length >= 4 }) idx.best(n, 0.8) else null) ?: return null
         return fmt(en)
     }
 

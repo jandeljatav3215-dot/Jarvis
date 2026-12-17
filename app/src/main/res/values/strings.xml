@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">JARVIS का WhatsApp सहायक: सिर्फ़ तब भेजें बटन दबाता है जब JARVIS ने आपके कहने पर संदेश तैयार किया हो।</string>
+    <string name="a11y_label">JARVIS WhatsApp सहायक</string>
+</resources>

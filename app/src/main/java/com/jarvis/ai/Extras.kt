@@ -27,11 +27,19 @@ object Extras {
     private var lastQuizSubject: String? = null
 
     /** Word match that also forgives small spelling slips for longer words. */
-    private fun hw(words: List<String>, vararg t: String): Boolean = words.any { w ->
+    internal fun hw(words: List<String>, vararg t: String): Boolean = words.any { w ->
         t.any { x -> w == x || (w.length >= 4 && x.length >= 4 && Fuzzy.same(w, x)) }
     }
 
     private fun rupee(v: Double): String = if (v == Math.floor(v)) "₹${v.toLong()}" else "₹" + String.format(Locale.US, "%.2f", v)
+
+    /** "दोहराओ" / "फिर से बोलो": says the last answer again. */
+    fun repeatCmd(words: List<String>, history: List<Msg>): Reply? {
+        if (words.size > 4) return null
+        if (!hw(words, "दोहराओ", "दोहराइए", "repeat", "दोबारा", "dohrao", "dobara") && !(words.size <= 3 && words.contains("फिर") && hw(words, "बोलो", "सुनाओ", "बताओ"))) return null
+        val last = history.lastOrNull { it.role == "assistant" } ?: return Reply("सर, दोहराने के लिए अभी कुछ नहीं है।")
+        return Reply(last.text.take(3500), forceSpeak = true)
+    }
 
     fun isTranslate(words: List<String>): Boolean =
         words.size >= 2 && hw(words, "अनुवाद", "translate", "ट्रांसलेट", "tarjuma", "तर्जुमा", "translation", "ट्रांसलेशन")
@@ -65,6 +73,7 @@ object Extras {
 
     /** Called first for every message: if a quiz question is waiting, the message is the answer. */
     suspend fun quizTurn(ctx: Context, original: String, n: String, words: List<String>): Reply? {
+        pendingTurn(ctx, n)?.let { return it }
         val en = quiz ?: return null
         quiz = null
         if (hw(words, "रुको", "बंद", "stop", "छोड़ो", "exit", "cancel", "quit", "ruko", "band")) return Reply("ठीक है सर, क्विज़ बंद कर दिया।")
@@ -259,52 +268,109 @@ object Extras {
 
     // ------------------------------------------------------------------ SMS / WhatsApp
     private val msgWords = setOf("message", "messege", "msg", "mesage", "मैसेज", "मेसेज", "sms", "एसएमएस", "संदेश", "text", "टेक्स्ट")
-    private val waWords = setOf("whatsapp", "watsapp", "व्हाट्सएप", "वाट्सएप", "व्हाट्सऐप", "whatsap", "वॉट्सएप", "व्हॉट्सएप")
-    private val msgRe = Regex(
-        "^(.+?)\\s+(?:को|ko)\\s+(?:(?:whatsapp|watsapp|whatsap|व्हाट्सएप|वाट्सएप|व्हाट्सऐप|वॉट्सएप|व्हॉट्सएप)\\s+(?:(?:पे|पर|pe|par)\\s+)?)?" +
-            "(?:(?:message|messege|msg|mesage|मैसेज|मेसेज|sms|एसएमएस|संदेश|text|टेक्स्ट)(?:\\s+|$))?" +
-            "(?:(?:भेजो|bhejo|भेज\\s*दो|bhej\\s*do|karo|करो|likho|लिखो|kar\\s*do|कर\\s*दो|send)(?:\\s+|$))?(?:(?:कि|ki|ke|की|that)(?:\\s+|$))?(.*)$",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    private val waWords = setOf("whatsapp", "watsapp", "व्हाट्सएप", "वाट्सएप", "व्हाट्सऐप", "whatsap", "वॉट्सएप", "व्हॉट्सएप", "वाट्सऐप", "whats")
+    private val sendVerbs = setOf("भेजो", "bhejo", "भेज", "bhej", "करो", "karo", "कर", "kar", "दो", "do", "दे", "de", "लिखो", "likho", "send", "कीजिए", "भेजिए", "bhejiye", "भेजना", "करना", "दीजिए", "dijiye", "भेजें")
+    private val leadVerbs = setOf("भेजो", "bhejo", "करो", "karo", "लिखो", "likho", "send", "भेजें")
+    private val appFill = setOf("पे", "पर", "pe", "par", "on", "via", "से", "se", "में", "me", "mein")
+    private val marker = setOf("कि", "ki", "that")
+
+    /** pending "send this?" question for a loosely matched contact */
+    private var pendingMsg: Triple<Contacts.C, String, Boolean>? = null
+
+    private fun waPackage(ctx: Context): String? =
+        listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null }
+
+    private fun prepared(ctx: Context, shown: String, number: String, body: String, isWa: Boolean): Reply {
+        if (!isWa) {
+            val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", body)
+            return Reply("सर, $shown के लिए संदेश तैयार है। भेजने का बटन आपको दबाना होगा।", i, "संदेश")
+        }
+        var num = number.filter { it.isDigit() }
+        if (num.length == 10) num = "91$num"
+        val url = "https://wa.me/$num" + if (body.isNotEmpty()) "?text=" + Uri.encode(body) else ""
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val pkg = waPackage(ctx)
+        if (pkg != null) i.setPackage(pkg)
+        val auto = body.isNotEmpty() && pkg != null && AutoSend.serviceEnabled(ctx)
+        return if (auto) {
+            AutoSend.arm()
+            Reply("सर, $shown को WhatsApp पर यह संदेश भेज रहा हूँ: \"$body\"। भेजने का बटन दबाने की कोशिश कर रहा हूँ।", i, "WhatsApp")
+        } else {
+            Reply("सर, $shown के लिए WhatsApp संदेश तैयार है। भेजने का बटन आपको दबाना होगा। अपने-आप भेजने के लिए बोलिए \"व्हाट्सएप ऑटो सेंड चालू करो\"।", i, "WhatsApp")
+        }
+    }
+
+    private fun pendingTurn(ctx: Context, n: String): Reply? {
+        val p = pendingMsg ?: return null
+        pendingMsg = null
+        if (listOf("हाँ", "हां", "हा", "yes", "ok", "ओके", "ठीक है", "भेजो", "जी", "कर दो").any { n == it || n.startsWith("$it ") })
+            return prepared(ctx, p.first.name, p.first.number, p.second, p.third)
+        if (listOf("नहीं", "ना", "no", "रुको", "रहने दो", "cancel", "छोड़ो", "मत").any { n == it || n.startsWith("$it ") })
+            return Reply("ठीक है सर, संदेश रद्द कर दिया।")
+        return null
+    }
+
+    private fun enableAuto(): Reply = Reply(
+        "सर, WhatsApp में अपने-आप भेजने के लिए एक बार एक्सेसिबिलिटी चालू करनी होगी। खुलने वाली सेटिंग में \"डाउनलोड किए गए ऐप\" या \"इंस्टॉल्ड सेवाएँ\" में JARVIS चुनकर चालू कर दीजिए। अगर बटन धूसर हो, तो फ़ोन सेटिंग्स > ऐप्स > JARVIS AI > तीन बिंदु > \"प्रतिबंधित सेटिंग्स की अनुमति दें\" चुनिए। यह सेवा सिर्फ़ WhatsApp में और सिर्फ़ मेरे भेजे संदेश पर चलती है। कभी भी इसे बंद कर सकते हैं।",
+        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS), "एक्सेसिबिलिटी"
     )
+
+    private fun messageCmd(ctx: Context, original: String, words: List<String>): Reply? {
+        val toks = original.trim().trimEnd('।', '.', '?', '!').split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val low = toks.map { it.lowercase().trim(',', '.', ':', '"') }
+        val isWa = low.any { it in waWords }
+        if (!isWa && low.none { it in msgWords }) return null
+        if (hw(words, "पढ़ो", "सुनाओ", "दिखाओ", "आया", "आए", "inbox", "read", "खोलो", "open") && !hw(words, "भेजो", "bhejo", "करो")) return null
+        if (isWa && hw(words, "ऑटो", "auto", "एक्सेसिबिलिटी", "accessibility", "सेटअप", "setup")) return enableAuto()
+
+        var name: String? = null
+        var body = ""
+        val sep = low.indexOfFirst { it == "को" || it == "ko" }
+        if (sep > 0) {
+            val skipLead = waWords + msgWords + leadVerbs + appFill
+            name = toks.subList(0, sep).filterIndexed { i, _ -> low[i] !in skipLead }.joinToString(" ").trim()
+            var rest = toks.subList(sep + 1, toks.size)
+            var rl = low.subList(sep + 1, low.size)
+            var k = 0
+            while (k < rest.size && (rl[k] in waWords || rl[k] in msgWords || rl[k] in appFill)) k++
+            rest = rest.drop(k); rl = rl.drop(k)
+            val m = rl.indexOfFirst { it in marker }
+            if (m in 0..2 && rest.size > m + 1) {
+                body = rest.drop(m + 1).joinToString(" ")
+            } else {
+                var s = 0
+                while (s < rest.size && rl[s] in leadVerbs) s++
+                var e = rest.size
+                while (e > s && (rl[e - 1] in sendVerbs || rl[e - 1] in waWords || rl[e - 1] in msgWords || rl[e - 1] in appFill)) e--
+                body = rest.subList(s, e).joinToString(" ")
+            }
+        } else {
+            msgRe2.find(original.trim())?.let { name = it.groupValues[1].trim(); body = it.groupValues[2].trim() }
+        }
+        body = body.trim().trim('"', '“', '”')
+        val nm = name?.trim().orEmpty()
+        if (nm.isEmpty() || nm.split(" ").size > 3) return null
+
+        val perm = Manifest.permission.READ_CONTACTS
+        val digits = nm.filter { it.isDigit() || it == '+' }
+        if (digits.length >= 7) return prepared(ctx, digits, digits, body, isWa)
+        if (ContextCompat.checkSelfPermission(ctx, perm) != PackageManager.PERMISSION_GRANTED)
+            return Reply("सर, नाम से संदेश भेजने के लिए मुझे संपर्कों की अनुमति चाहिए। अगली स्क्रीन पर अनुमति दीजिए।", perms = arrayOf(perm))
+        val f = Contacts.find(ctx, nm)
+        if (f.matches.isEmpty()) return Reply("सर, मुझे \"$nm\" नाम का कोई संपर्क नहीं मिला।")
+        if (f.matches.size > 1) return Reply("सर, कई संपर्क मिले: " + f.matches.take(4).joinToString(", ") { it.name } + "। पूरा नाम बोलिए।")
+        val c = f.matches[0]
+        if (isWa && !f.exact && body.isNotEmpty() && AutoSend.serviceEnabled(ctx)) {
+            pendingMsg = Triple(c, body, true)
+            return Reply("सर, क्या मैं ${c.name} को WhatsApp पर यह भेजूँ: \"$body\"? हाँ या नहीं बोलिए।")
+        }
+        return prepared(ctx, c.name, c.number, body, isWa)
+    }
+
     private val msgRe2 = Regex(
         "^(?:send\\s+)?(?:message|msg|sms|text|whatsapp)\\s+(?:to\\s+)?(\\S+)\\s*(?:that|:)?\\s*(.*)$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
-
-    private fun messageCmd(ctx: Context, original: String, words: List<String>): Reply? {
-        val low = original.trim().trimEnd('।', '.', '?', '!').split(Regex("\\s+")).map { it.lowercase() }
-        val isWa = low.any { it in waWords }
-        if (!isWa && low.none { it in msgWords }) return null
-        if (hw(words, "पढ़ो", "सुनाओ", "दिखाओ", "आया", "आए", "inbox", "read")) return null
-        val t = original.trim().trimEnd('।', '.', '?', '!')
-        var name: String? = null
-        var body = ""
-        msgRe.find(t)?.let { name = it.groupValues[1].trim(); body = it.groupValues[2].trim() }
-        if (name == null) msgRe2.find(t)?.let { name = it.groupValues[1].trim(); body = it.groupValues[2].trim() }
-        val nm = name ?: return null
-        if (nm.isEmpty() || nm.split(" ").size > 3) return null
-        val perm = Manifest.permission.READ_CONTACTS
-        val digits = nm.filter { it.isDigit() || it == '+' }
-        val number: String
-        val shown: String
-        if (digits.length >= 7) { number = digits; shown = digits } else {
-            if (ContextCompat.checkSelfPermission(ctx, perm) != PackageManager.PERMISSION_GRANTED)
-                return Reply("सर, नाम से संदेश भेजने के लिए मुझे संपर्कों की अनुमति चाहिए। अगली स्क्रीन पर अनुमति दीजिए।", perms = arrayOf(perm))
-            val f = Contacts.find(ctx, nm)
-            if (f.matches.isEmpty()) return Reply("सर, मुझे \"$nm\" नाम का कोई संपर्क नहीं मिला।")
-            if (f.matches.size > 1) return Reply("सर, कई संपर्क मिले: " + f.matches.take(4).joinToString(", ") { it.name } + "। पूरा नाम बोलिए।")
-            number = f.matches[0].number; shown = f.matches[0].name
-        }
-        return if (isWa) {
-            var num = number.filter { it.isDigit() }
-            if (num.length == 10) num = "91$num"
-            val url = "https://wa.me/$num" + if (body.isNotEmpty()) "?text=" + Uri.encode(body) else ""
-            Reply("सर, $shown के लिए WhatsApp संदेश तैयार है। भेजने का बटन आपको दबाना होगा।", Intent(Intent.ACTION_VIEW, Uri.parse(url)), "WhatsApp")
-        } else {
-            val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", body)
-            Reply("सर, $shown के लिए संदेश तैयार है। भेजने का बटन आपको दबाना होगा।", i, "संदेश")
-        }
-    }
 
     // ------------------------------------------------------------------ phone info
     private fun phoneInfo(ctx: Context): Reply {

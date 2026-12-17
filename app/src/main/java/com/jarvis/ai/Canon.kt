@@ -44,7 +44,7 @@ object Canon {
         "batao" to "बताओ", "bataiye" to "बताइए", "btao" to "बताओ", "dikhao" to "दिखाओ", "bhejo" to "भेजो", "likho" to "लिखो",
         "sawal" to "सवाल", "prashn" to "प्रश्न", "puchho" to "पूछो", "pucho" to "पूछो", "poocho" to "पूछो", "agla" to "अगला",
         "aaj" to "आज", "kal" to "कल", "kitna" to "कितना", "kitni" to "कितनी", "kul" to "कुल", "hisab" to "हिसाब", "hisaab" to "हिसाब", "suchi" to "सूची",
-        "chutkula" to "चुटकुला", "chutkule" to "चुटकुला", "kaun" to "कौन"
+        "dobara" to "दोबारा", "dohrao" to "दोहराओ", "phir" to "फिर", "bolo" to "बोलो", "chutkula" to "चुटकुला", "chutkule" to "चुटकुला", "kaun" to "कौन"
     )
 
     private fun clean(s: String) = s.lowercase().trim(',', '.', '?', '!', '।')

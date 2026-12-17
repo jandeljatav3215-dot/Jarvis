@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,7 +67,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(primary = Cyan, background = Bg, surface = Panel, onSurface = Color.White)
-            ) { JarvisScreen() }
+            ) {
+                var splash by rememberSaveable { mutableStateOf(true) }
+                Box(Modifier.fillMaxSize()) {
+                    JarvisScreen()
+                    if (splash) Splash { splash = false }
+                }
+            }
         }
     }
 
@@ -106,6 +114,7 @@ fun JarvisScreen() {
     var camFile by remember { mutableStateOf<File?>(null) }
     var pendingImage by remember { mutableStateOf<Uri?>(null) }
     var showAll by remember { mutableStateOf(false) }
+    var aiMode by remember { mutableIntStateOf(Jarvis.store.aiMode) }
     val scope = rememberCoroutineScope()
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = camFile
@@ -201,21 +210,43 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार · v11"
+        else -> if (status.isNotEmpty()) status else "तैयार · v12"
     }
 
     if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("J.A.R.V.I.S", color = Cyan, fontSize = 18.sp, letterSpacing = 3.sp, modifier = Modifier.weight(1f))
-            IconButton(onClick = {
+            Text("J.A.R.V.I.S", color = Cyan, fontSize = 16.sp, letterSpacing = 1.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            // AI switch: बंद = never use the internet AI, ऑटो = offline first then AI, सदा = every question goes to AI
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (aiMode == 0) Panel else Cyan.copy(alpha = 0.18f))
+                    .border(1.dp, if (aiMode == 0) Color.Gray else Cyan, RoundedCornerShape(50))
+                    .clickable {
+                        aiMode = (aiMode + 1) % 3
+                        Jarvis.store.aiMode = aiMode
+                        Jarvis.status.value = when (aiMode) {
+                            0 -> "AI बंद: सब कुछ ऑफ़लाइन चलेगा"
+                            1 -> "AI ऑटो: पहले ऑफ़लाइन, बाकी सवाल AI से"
+                            else -> "AI सदा: हर सवाल सीधे AI से (कमांड ऑफ़लाइन)"
+                        }
+                    }
+            ) {
+                Text(
+                    when (aiMode) { 0 -> "AI बंद"; 1 -> "AI ऑटो"; else -> "AI सदा" },
+                    color = if (aiMode == 0) Color.Gray else CyanSoft, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(modifier = Modifier.size(38.dp), onClick = {
                 if (speaking) Jarvis.voice.stopSpeaking()
                 else msgs.lastOrNull { it.role == "assistant" }?.let { Jarvis.voice.speak(it.text) }
             }) { SpeakerIcon(if (speaking) Cyan else CyanSoft, muted = speaking, size = 22.dp) }
-            IconButton(onClick = { showAll = !showAll }) { HistoryIcon(if (showAll) Cyan else CyanSoft, 22.dp) }
-            IconButton(onClick = { showStudy = true }) { BookIcon(CyanSoft, 22.dp) }
-            IconButton(onClick = { showSettings = true }) { GearIcon(CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(38.dp), onClick = { showAll = !showAll }) { HistoryIcon(if (showAll) Cyan else CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(38.dp), onClick = { showStudy = true }) { BookIcon(CyanSoft, 22.dp) }
+            IconButton(modifier = Modifier.size(38.dp), onClick = { showSettings = true }) { GearIcon(CyanSoft, 22.dp) }
         }
 
         Orb(state, Modifier.fillMaxWidth().height(190.dp))

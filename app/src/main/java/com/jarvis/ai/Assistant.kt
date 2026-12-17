@@ -44,13 +44,23 @@ object Assistant {
     private val searchRe = Regex("^(?:सर्च करो|सर्च|search|गूगल करो|google)\\s*(?:for)?\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val timerRe = Regex("(\\d+)\\s*(मिनट|minutes?|mins?|सेकंड|सेकेंड|seconds?|secs?|घंटे|घंटा|hours?)", RegexOption.IGNORE_CASE)
 
+    private val forceAiRe = Regex("^(?:gemini|जेमिनी|ai|एआई)\\s+(?:से|se)\\s+(?:(?:पूछो|पूछिए|puchho|pucho|poocho)\\s+)?[:,]?\\s*(.+)$",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val fuWords = setOf(
+        "इसे", "इसको", "इसका", "इसकी", "इसके", "उसे", "उसको", "उसका", "उसकी", "उसके", "ये", "यह", "वो", "वह", "इसमें", "उसमें", "पिछला", "पिछली", "पिछले",
+        "ऊपर", "पहले", "तुमने", "आपने", "और", "आगे", "फिर", "मतलब", "क्यों", "isko", "iska", "isse", "usko", "uska", "previous", "above", "earlier", "that", "this", "it", "again", "more"
+    )
+
     suspend fun respond(ctx: Context, input: String, history: List<Msg>): Reply {
-        val original = input.trim()
+        val fm = forceAiRe.find(input.trim())
+        val forceAi = fm != null
+        val original = fm?.groupValues?.get(1)?.trim() ?: input.trim()
         val raw = Canon.apply(original)          // typos / Roman-Hindi command words -> standard forms
         val n = Store.norm(raw)
         val nOrig = Store.norm(original)
         val words = n.split(" ").filter { it.isNotEmpty() }
         val store = Jarvis.store
+        if (forceAi) return aiBranch(ctx, store, history, original, n, nOrig, words, true)
 
         // ---- teaching & memory (uses the exact words the user typed) ----
         (teachRe1.find(original) ?: teachRe2.find(original))?.let {
@@ -82,6 +92,7 @@ object Assistant {
             if (listOf("नहीं", "ना", "no", "रुको", "रहने दो", "cancel", "छोड़ो", "मत").any { n == it || n.startsWith("$it ") })
                 return Reply("ठीक है सर, कॉल रद्द कर दी।")
         }
+        Extras.repeatCmd(words, history)?.let { return it }
         Extras.quizTurn(ctx, original, n, words)?.let { return it }
         callCmd(ctx, raw)?.let { return it }
         phoneCmd(ctx, n, words)?.let { return it }
@@ -170,17 +181,35 @@ object Assistant {
             Fuzzy.Idx(learned.entries.map { it.key to it.value }).best(nOrig, 0.75)?.let { return Reply(it) }
         }
 
-        // ---- AI brain ----
+        // ---- built-in knowledge (class 12 study material, basic facts) ----
+        // A message that refers back to the chat ("isko samjhao", "aur batao") is NOT matched loosely: that gave wrong answers.
+        val followUp = history.size >= 2 && words.size <= 9 && words.any { it in fuWords }
+        if (store.aiMode != 2) {
+            Skills.knowledge(n, fuzzy = !followUp)?.let { return Reply(it) }
+        }
+
+        return aiBranch(ctx, store, history, original, n, nOrig, words, false, followUp)
+    }
+
+    private suspend fun aiBranch(
+        ctx: Context, store: Store, history: List<Msg>, original: String, n: String, nOrig: String,
+        words: List<String>, force: Boolean, followUp: Boolean = false
+    ): Reply {
+        if (store.aiMode == 0 && !force)
+            return Reply("सर, AI अभी बंद है, इसलिए यह सवाल मैं ऑफ़लाइन नहीं समझ पाया। ऊपर के AI बटन से इसे चालू कर सकते हैं।" + didYouMean(nOrig, n))
         val gem = store.provider == "gemini"
         val key = if (gem) store.geminiKey else store.apiKey
         if (key.isBlank()) {
             val which = if (gem) "Gemini" else "Claude"
             return Reply("सर, AI ब्रेन के लिए $which API Key चाहिए। सेटिंग्स में जोड़िए। तब तक मैं ऑफ़लाइन सवाल, कॉल, ऐप, टॉर्च, टाइमर और सिखाए हुए उत्तर संभाल सकता हूँ।" + didYouMean(nOrig, n))
         }
-        if (!online(ctx)) return Reply("सर, इंटरनेट उपलब्ध नहीं है, इसलिए यह सवाल मैं ऑफ़लाइन नहीं समझ पाया।" + didYouMean(nOrig, n))
+        if (!online(ctx)) {
+            return if (followUp) Reply("सर, यह पिछली बातचीत से जुड़ा सवाल है और इसे समझने के लिए इंटरनेट चाहिए। अभी नेट बंद है। चाहें तो \"दोहराओ\" बोलकर पिछला जवाब दोबारा सुन सकते हैं।")
+            else Reply("सर, इंटरनेट उपलब्ध नहीं है, इसलिए यह सवाल मैं ऑफ़लाइन नहीं समझ पाया।" + didYouMean(nOrig, n))
+        }
         return try {
             val aiText = if (Extras.isTranslate(words)) "अनुवाद का अनुरोध: $original\nकेवल अनुवाद दें, कोई अतिरिक्त व्याख्या नहीं।" else original
-            val h = history.takeLast(12) + Msg("user", aiText)
+            val h = history.takeLast(20) + Msg("user", aiText)
             Reply(askAi(gem, key, store, h))
         } catch (e: ClaudeException) {
             Reply(e.userMessage + didYouMean(nOrig, n))
@@ -334,6 +363,7 @@ object Assistant {
         val match = apps.firstOrNull { it.loadLabel(pm).toString().lowercase() == target }
             ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(target) }
             ?: apps.firstOrNull { target.contains(it.loadLabel(pm).toString().lowercase()) && it.loadLabel(pm).length >= 3 }
+            ?: apps.firstOrNull { Fuzzy.same(target, it.loadLabel(pm).toString()) }
         if (match == null) return Reply("क्षमा करें सर, \"$name\" नाम का ऐप मुझे नहीं मिला।")
         val label = match.loadLabel(pm).toString()
         val intent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)

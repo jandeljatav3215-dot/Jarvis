@@ -228,6 +228,11 @@ class Store(private val ctx: Context) {
     }
 
     // ---- diary / expenses / city / long-term summary ----
+    /** 0 = AI off (never call the internet AI), 1 = auto (local answers first, AI for the rest), 2 = always AI for questions. */
+    var aiMode: Int
+        get() = p.getInt("ai_mode", 1)
+        set(v) { p.edit().putInt("ai_mode", v.coerceIn(0, 2)).apply() }
+
     var city: String
         get() = p.getString("city", "") ?: ""
         set(v) { p.edit().putString("city", v.trim()).apply() }

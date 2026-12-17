@@ -12,10 +12,11 @@ object Skills {
         mathCmd(raw, n, words)?.let { return it }
         seriesCmd(raw)?.let { return it }
         smallTalk(n)?.let { return Reply(it) }
-        Study.lookup(n)?.let { return Reply(it) }
-        kb(n)?.let { return Reply(it) }
         return null
     }
+
+    /** Study material and basic facts. Runs AFTER commands so "open whatsapp" can never become a physics answer. */
+    fun knowledge(n: String, fuzzy: Boolean): String? = Study.lookup(n, fuzzy) ?: kb(n, fuzzy)
 
     fun pendingNote(): String {
         val p = Jarvis.store.tasks().filter { !it.done }
@@ -344,7 +345,7 @@ object Skills {
         Fuzzy.Idx(facts.flatMap { (re, ans) -> expand(re.pattern).map { it to ans } })
     }
 
-    private fun kb(n: String): String? =
+    private fun kb(n: String, fuzzy: Boolean): String? =
         facts.firstOrNull { it.first.containsMatchIn(n) }?.second
-            ?: (if (n.length <= 80) factIdx.best(n, 0.75) else null)
+            ?: (if (fuzzy && n.length <= 80) factIdx.best(n, 0.8) else null)
 }
