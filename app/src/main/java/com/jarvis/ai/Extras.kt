@@ -291,13 +291,7 @@ object Extras {
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         val pkg = waPackage(ctx)
         if (pkg != null) i.setPackage(pkg)
-        val auto = body.isNotEmpty() && pkg != null && AutoSend.serviceEnabled(ctx)
-        return if (auto) {
-            AutoSend.arm()
-            Reply("सर, $shown को WhatsApp पर यह संदेश भेज रहा हूँ: \"$body\"। भेजने का बटन दबाने की कोशिश कर रहा हूँ।", i, "WhatsApp")
-        } else {
-            Reply("सर, $shown के लिए WhatsApp संदेश तैयार है। भेजने का बटन आपको दबाना होगा। अपने-आप भेजने के लिए बोलिए \"व्हाट्सएप ऑटो सेंड चालू करो\"।", i, "WhatsApp")
-        }
+        return Reply("सर, $shown के लिए WhatsApp संदेश तैयार है। भेजने का हरा बटन आपको दबाना होगा।", i, "WhatsApp")
     }
 
     private fun pendingTurn(ctx: Context, n: String): Reply? {
@@ -310,18 +304,14 @@ object Extras {
         return null
     }
 
-    private fun enableAuto(): Reply = Reply(
-        "सर, WhatsApp में अपने-आप भेजने के लिए एक बार एक्सेसिबिलिटी चालू करनी होगी। खुलने वाली सेटिंग में \"डाउनलोड किए गए ऐप\" या \"इंस्टॉल्ड सेवाएँ\" में JARVIS चुनकर चालू कर दीजिए। अगर बटन धूसर हो, तो फ़ोन सेटिंग्स > ऐप्स > JARVIS AI > तीन बिंदु > \"प्रतिबंधित सेटिंग्स की अनुमति दें\" चुनिए। यह सेवा सिर्फ़ WhatsApp में और सिर्फ़ मेरे भेजे संदेश पर चलती है। कभी भी इसे बंद कर सकते हैं।",
-        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS), "एक्सेसिबिलिटी"
-    )
-
     private fun messageCmd(ctx: Context, original: String, words: List<String>): Reply? {
         val toks = original.trim().trimEnd('।', '.', '?', '!').split(Regex("\\s+")).filter { it.isNotEmpty() }
         val low = toks.map { it.lowercase().trim(',', '.', ':', '"') }
         val isWa = low.any { it in waWords }
         if (!isWa && low.none { it in msgWords }) return null
         if (hw(words, "पढ़ो", "सुनाओ", "दिखाओ", "आया", "आए", "inbox", "read", "खोलो", "open") && !hw(words, "भेजो", "bhejo", "करो")) return null
-        if (isWa && hw(words, "ऑटो", "auto", "एक्सेसिबिलिटी", "accessibility", "सेटअप", "setup")) return enableAuto()
+        if (isWa && hw(words, "ऑटो", "auto", "एक्सेसिबिलिटी", "accessibility", "सेटअप", "setup"))
+            return Reply("सर, अपने-आप भेजने वाली सुविधा मैंने हटा दी है, क्योंकि Google Play Protect ऐसे ऐप को ब्लॉक कर देता है। अब संदेश तैयार होकर WhatsApp में खुलता है और भेजने का बटन आपको दबाना होता है।")
 
         var name: String? = null
         var body = ""
@@ -360,10 +350,6 @@ object Extras {
         if (f.matches.isEmpty()) return Reply("सर, मुझे \"$nm\" नाम का कोई संपर्क नहीं मिला।")
         if (f.matches.size > 1) return Reply("सर, कई संपर्क मिले: " + f.matches.take(4).joinToString(", ") { it.name } + "। पूरा नाम बोलिए।")
         val c = f.matches[0]
-        if (isWa && !f.exact && body.isNotEmpty() && AutoSend.serviceEnabled(ctx)) {
-            pendingMsg = Triple(c, body, true)
-            return Reply("सर, क्या मैं ${c.name} को WhatsApp पर यह भेजूँ: \"$body\"? हाँ या नहीं बोलिए।")
-        }
         return prepared(ctx, c.name, c.number, body, isWa)
     }
 
