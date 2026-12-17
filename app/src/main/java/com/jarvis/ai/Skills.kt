@@ -86,7 +86,7 @@ object Skills {
     // ---------------- tasks & notes ----------------
     private val opts = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     private val addRe = Regex(
-        "^(?:नोट करो|नोट कर लो|नोट कर दो|note this|note|टास्क जोड़ो|टास्क जोड़ दो|टास्क जोड़|add task|task|मुझे याद दिलाओ|याद दिलाओ|याद दिलाना|remind me to|remind me)\\s*[:\\-]?\\s*(?:कि|की|that|to)?\\s*(.+)$", opts)
+        "^(?:नोट करो|नोट कर लो|नोट कर दो|note this|note|टास्क जोड़ो|टास्क जोड़ दो|टास्क जोड़|add task|task|मुझे याद दिलाओ|याद दिलाओ|याद दिलाना|remind me to|remind me|काम जोड़ो|काम जोड़ दो|नया काम|add work)\\s*[:\\-]?\\s*(?:कि|की|that|to)?\\s*(.+)$", opts)
     private val suffixRe = Regex("^(?:मुझे\\s+)?(.+?)\\s+(?:नोट करो|नोट कर लो|याद दिलाना|याद दिलाओ|याद दिला देना)$", opts)
     private val wakeWords = listOf("उठना है", "जागना है", "जगना है", "उठा देना", "जगा देना", "wake me", "जाना है")
 
@@ -94,6 +94,33 @@ object Skills {
         val st = Jarvis.store
         val r = raw.trim()
 
+        val hasNum = n.any { it.isDigit() }
+        val kaam = n.contains("काम") || n.contains("टास्क") || n.contains("task")
+        val askStatus = n.contains("रिपोर्ट") || n.contains("report") || n.contains("हिसाब") || n.contains("कितने काम") || n.contains("क्या क्या हो") ||
+            (n.contains("कौन") && listOf("बाकी", "हो गए", "हुए", "पूरे", "बचे").any { n.contains(it) }) || n.contains("क्या काम हुआ") || n.contains("काम बाकी")
+        if (kaam && askStatus && !hasNum && words.size <= 10) {
+            val t = st.tasks()
+            if (t.isEmpty()) return Reply("सर, अभी कोई काम दर्ज नहीं है। बोलिए \"काम जोड़ो\" और काम का नाम।", forceSpeak = true)
+            val done = t.filter { it.done }.map { it.text }
+            val left = t.filter { !it.done }.map { it.text }
+            val sb = StringBuilder("सर, कुल ${t.size} काम हैं। ${done.size} पूरे हुए, ${left.size} बाकी हैं।")
+            if (done.isNotEmpty()) sb.append(" पूरे हुए: ").append(done.joinToString(", ")).append("।")
+            if (left.isNotEmpty()) sb.append(" बाकी: ").append(left.joinToString(", ")).append("।")
+            else sb.append(" सारे काम पूरे हैं, बहुत बढ़िया।")
+            return Reply(sb.toString(), forceSpeak = true)
+        }
+        // "बिजली का बिल भरना हो गया" -> marks the matching pending task as done
+        if (!hasNum && words.size in 2..9 && (n.contains("हो गया") || n.contains("कर लिया") || n.contains("पूरा हुआ") || n.contains("हो चुका"))) {
+            val qt = words.filter { it.length >= 3 && it !in setOf("हो", "गया", "कर", "लिया", "पूरा", "हुआ", "चुका", "काम", "मेरा", "मैंने", "टास्क") }
+            if (qt.isNotEmpty()) {
+                val tasks = st.tasks()
+                val hit = tasks.withIndex().filter { (_, x) -> !x.done && Store.norm(x.text).split(" ").any { w -> w.length >= 3 && qt.any { q -> q == w || Fuzzy.close(q, w) } } }
+                if (hit.size == 1) {
+                    st.setDone(hit[0].index)
+                    return Reply("बहुत बढ़िया सर, \"${hit[0].value.text}\" पूरा हो गया, यह दर्ज कर लिया।" + Skills.pendingNote())
+                }
+            }
+        }
         if (listOf("मेरे टास्क", "टास्क बताओ", "टास्क दिखाओ", "टास्क की सूची", "my tasks", "क्या टास्क", "मेरे नोट", "नोट्स दिखाओ", "क्या काम बाकी", "कौन से टास्क").any { n.contains(it) }) {
             val t = st.tasks()
             if (t.isEmpty()) return Reply("सर, अभी कोई टास्क नहीं है।")

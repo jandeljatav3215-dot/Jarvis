@@ -46,6 +46,20 @@ object Fuzzy {
         return 0.0
     }
 
+    /**
+     * Strict check used for COMMAND words (weather, play, open...): only a one-letter slip, or a spelling variant of a
+     * longer word. Short or different words never match, so a song name cannot be mistaken for a command.
+     */
+    fun close(a: String, b: String): Boolean {
+        val x = Store.norm(a); val y = Store.norm(b)
+        if (x == y) return true
+        val mn = min(x.length, y.length)
+        if (mn < 4 || kotlin.math.abs(x.length - y.length) > 2) return false
+        if (ed(x, y) <= (if (mn >= 7) 2 else 1)) return true
+        val sx = skel(x); val sy = skel(y)
+        return sx.length >= 4 && sx == sy
+    }
+
     /** True when two single words are probably the same (spelling slips, Hindi vs Roman script). */
     fun same(a: String, b: String): Boolean {
         val x = Store.norm(a); val y = Store.norm(b)

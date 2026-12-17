@@ -37,7 +37,7 @@ object AppLinks {
         // ---------------- Web search ----------------
         val netW = hw(words, "वेब", "web", "इंटरनेट", "internet", "नेट", "net", "ऑनलाइन", "online")
         val findW = hw(words, "खोजो", "सर्च", "search", "ढूंढो", "ढूँढो", "dhundo", "देखो", "पता", "khojo", "dekho")
-        if (netW && findW && words.size <= 14) {
+        if (netW && findW && words.size <= 14 && !hw(words, "गाना", "गाने", "song", "songs", "music", "म्यूजिक", "चलाओ", "play")) {
             val q = rest(original, setOf(
                 "वेब", "web", "इंटरनेट", "internet", "नेट", "net", "ऑनलाइन", "online", "पर", "पे", "par", "pe", "में", "खोजो", "सर्च", "search", "ढूंढो", "ढूँढो", "dhundo", "देखो",
                 "पता", "करो", "karo", "कर", "के", "बारे", "bare", "में", "से", "मुझे", "mujhe", "khojo", "dekho", "for", "on", "about", "का", "की", "ka", "ki", "है", "hai", "kya", "क्या"

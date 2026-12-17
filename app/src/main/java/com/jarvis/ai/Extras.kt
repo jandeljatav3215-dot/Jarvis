@@ -27,8 +27,14 @@ object Extras {
     private var lastQuizSubject: String? = null
 
     /** Word match that also forgives small spelling slips for longer words. */
+    /** Exact words that mean "play / open": they block the weather, news, quiz and brief shortcuts. */
+    private val PLAY_WORDS = setOf(
+        "चलाओ", "चलाइए", "चला", "बजाओ", "बजाइए", "बजा", "लगाओ", "play", "गाना", "गाने", "गीत", "song", "songs", "सॉन्ग", "music", "म्यूजिक", "संगीत",
+        "gaana", "gana", "chalao", "bajao", "खोलो", "खोल", "open", "यूट्यूब", "youtube", "spotify", "स्पॉटिफाई"
+    )
+
     internal fun hw(words: List<String>, vararg t: String): Boolean = words.any { w ->
-        t.any { x -> w == x || (w.length >= 4 && x.length >= 4 && Fuzzy.same(w, x)) }
+        t.any { x -> w == x || (w.length >= 4 && x.length >= 4 && Fuzzy.close(w, x)) }
     }
 
     private fun rupee(v: Double): String = if (v == Math.floor(v)) "₹${v.toLong()}" else "₹" + String.format(Locale.US, "%.2f", v)
@@ -116,27 +122,37 @@ object Extras {
         messageCmd(ctx, original, words)?.let { return it }
         summaryCmd(ctx, words)?.let { return it }
 
+        // A command to play a song or open something is never a weather / news / quiz question,
+        // even when the song name contains words like "बारिश" or "मौसम".
+        val playOrOpen = words.any { it in PLAY_WORDS }
+
         // morning brief
-        if (words.size <= 5 && (n.contains("good morning") || n.contains("गुड मॉर्निंग") || n.contains("गुड मॉर्निंग") ||
+        if (!playOrOpen && words.size <= 5 && (n.contains("good morning") || n.contains("गुड मॉर्निंग") || n.contains("गुड मॉर्निंग") ||
                     n.contains("सुप्रभात") || hw(words, "ब्रीफिंग", "briefing", "brief") || n.contains("दिन की शुरुआत") || n.contains("आज का दिन")))
             return brief(ctx)
 
         // weather
-        if (words.size <= 9 && hw(words, "मौसम", "weather", "तापमान", "temperature", "बारिश", "बरसात")) {
+        val rainOnly = !hw(words, "मौसम", "weather", "तापमान", "temperature")
+        val rainAsk = words.any { it in setOf("होगी", "होगा", "क्या", "आज", "कल", "today", "tomorrow", "rain", "रहेगी", "आएगी", "kya", "aaj", "kal") }
+        if (!playOrOpen && words.size <= 9 && hw(words, "मौसम", "weather", "तापमान", "temperature", "बारिश", "बरसात") && (!rainOnly || rainAsk)) {
             val fill = setOf(
                 "मौसम", "weather", "तापमान", "temperature", "बारिश", "बरसात", "का", "की", "के", "कैसा", "कैसी", "है", "हैं", "आज", "कल", "today", "tomorrow",
                 "में", "in", "बताओ", "बताइए", "बता", "क्या", "कितना", "कितनी", "होगा", "होगी", "रहेगा", "रहेगी", "kya", "hai", "kaisa", "abhi", "अभी", "now",
                 "what", "is", "the", "of", "how", "मुझे", "please", "जी", "ज़रा", "जरा", "देखो", "दो", "मे", "mein", "me", "सुनाओ", "होगा", "रहने"
             )
-            val city = words.filter { it !in fill }.joinToString(" ").ifBlank { st.city }
-            if (city.isBlank()) return Reply("सर, किस शहर का मौसम बताऊँ? एक बार बोल दीजिए \"मेरा शहर दिल्ली है\", फिर हर बार नहीं पूछूँगा।")
-            if (!Jarvis.voice.online()) return Reply("सर, मौसम के लिए इंटरनेट चाहिए। अभी नेट बंद है।")
-            val tomorrow = hw(words, "कल", "tomorrow")
-            return Reply(Online.weather(city, tomorrow))
+            val leftover = words.filter { it !in fill }
+            // more than three unknown words is not a city name: it is some other sentence, so do not guess
+            val city = if (leftover.size > 3) null else leftover.joinToString(" ").ifBlank { st.city }
+            if (city != null) {
+                if (city.isBlank()) return Reply("सर, किस शहर का मौसम बताऊँ? एक बार बोल दीजिए \"मेरा शहर दिल्ली है\", फिर हर बार नहीं पूछूँगा।")
+                if (!Jarvis.voice.online()) return Reply("सर, मौसम के लिए इंटरनेट चाहिए। अभी नेट बंद है।")
+                val tomorrow = hw(words, "कल", "tomorrow")
+                return Reply(Online.weather(city, tomorrow))
+            }
         }
 
         // news
-        if (words.size <= 8 && hw(words, "खबर", "खबरें", "ख़बर", "ख़बरें", "समाचार", "न्यूज़", "न्यूज", "news", "सुर्खियाँ", "सुर्खियां", "headlines")) {
+        if (!playOrOpen && words.size <= 8 && hw(words, "खबर", "खबरें", "ख़बर", "ख़बरें", "समाचार", "न्यूज़", "न्यूज", "news", "सुर्खियाँ", "सुर्खियां", "headlines")) {
             val fill = setOf(
                 "खबर", "खबरें", "ख़बर", "ख़बरें", "समाचार", "न्यूज़", "न्यूज", "news", "सुर्खियाँ", "सुर्खियां", "headlines", "सुनाओ", "बताओ", "बताइए", "आज", "की", "का",
                 "के", "ताज़ा", "ताजा", "latest", "top", "पढ़ो", "दो", "क्या", "है", "हैं", "में", "about", "बारे", "मुझे", "please", "सुनाइए", "kya", "hai", "sunao", "ki", "ka", "ke"
@@ -155,7 +171,7 @@ object Extras {
         }
         val askWords = hw(words, "सवाल", "प्रश्न", "question", "sawal", "prashn")
         val doWords = hw(words, "पूछो", "पूछिए", "puchho", "ask", "दो", "लो", "करो", "शुरू")
-        if (words.size <= 8 && (hw(words, "क्विज़", "क्विज", "quiz", "quiz", "टेस्ट") || (askWords && doWords)) && !n.contains("क्या है")) {
+        if (!playOrOpen && words.size <= 8 && (hw(words, "क्विज़", "क्विज", "quiz", "quiz", "टेस्ट") || (askWords && doWords)) && !n.contains("क्या है")) {
             return nextQuestion(subjectOf(words))
         }
         if (words.size <= 3 && hw(words, "अगला", "next", "agla") && lastQuizSubject != null || (words.size <= 3 && n == "अगला")) {
@@ -165,7 +181,7 @@ object Extras {
         // read clipboard aloud
         val readW = hw(words, "पढ़ो", "पढ़", "पढ़कर", "सुनाओ", "सुनाइए", "padho", "sunao", "read")
         val clipW = hw(words, "क्लिपबोर्ड", "clipboard", "कॉपी", "copy", "copied", "कापी")
-        if (words.size <= 6 && readW && clipW) {
+        if (!playOrOpen && words.size <= 6 && readW && clipW) {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val t = try {
                 cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty()
