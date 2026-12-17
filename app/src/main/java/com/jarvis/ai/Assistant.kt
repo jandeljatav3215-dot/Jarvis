@@ -211,7 +211,9 @@ object Assistant {
         }
 
         // "वेब" chip ON: unknown questions are searched on the web first (no API call); the AI is used only if nothing is found
-        if (store.webSearch && store.aiMode != 2 && !followUp && words.size >= 2 && Jarvis.voice.online()) {
+        // advice / how-to / writing requests are for the AI, not for a web search
+        val adviceW = words.any { it in setOf("मदद", "कैसे", "सलाह", "सुझाव", "समझाओ", "समझाइए", "लिखो", "बनाओ", "क्यों", "help", "how", "why", "tips", "tip", "write", "explain", "kaise", "kyun") }
+        if (store.webSearch && store.aiMode != 2 && !followUp && !adviceW && words.size >= 2 && Jarvis.voice.online()) {
             Web.searchOrNull(original)?.let { return Reply(it) }
         }
 

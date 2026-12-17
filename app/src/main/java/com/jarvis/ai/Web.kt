@@ -31,7 +31,7 @@ object Web {
         try {
             val j = JSONObject(Net.get("https://api.duckduckgo.com/?q=${Net.enc(query)}&format=json&no_html=1&skip_disambig=1&t=jarvis"))
             val ans = j.optString("Answer").ifBlank { j.optString("AbstractText") }.ifBlank { j.optString("Definition") }
-            if (ans.isNotBlank()) {
+            if (ans.isNotBlank() && relevant(query, ans, j.optString("Heading"))) {
                 sb.append("सर, ").append(ans.take(600))
                 source = "DuckDuckGo"
             }
@@ -39,7 +39,7 @@ object Web {
         }
 
         // 2) DuckDuckGo result list
-        val results = ddgResults(query)
+        val results = ddgResults(query).filter { relevant(query, it.title, it.snippet) }
         if (results.isNotEmpty()) {
             if (sb.isEmpty()) sb.append("सर, इंटरनेट पर यह मिला:")
             else sb.append("\n\nऔर:")
@@ -67,6 +67,23 @@ object Web {
     }
 
     private class R(val title: String, val snippet: String, val host: String)
+
+    private val STOP = setOf(
+        "मेरी", "मेरा", "मेरे", "मुझे", "मदद", "करो", "कर", "करना", "करें", "बताओ", "बताइए", "बता", "दो", "में", "से", "का", "की", "के", "को", "है", "हैं", "क्या", "कैसे",
+        "और", "या", "पर", "ये", "यह", "वो", "वह", "एक", "कोई", "जी", "please", "help", "me", "my", "the", "is", "of", "what", "how", "tell", "about", "for", "to", "a", "an", "in", "on",
+        "ke", "ka", "ki", "hai", "kya", "mujhe", "batao", "karo", "mein", "me", "se", "par", "pe"
+    )
+
+    private fun tokens(s: String): List<String> = Store.norm(s).split(" ").filter { it.length >= 3 && it !in STOP }.distinct()
+
+    /** A result counts only if it really talks about the question's own words; otherwise the web hit is just noise. */
+    private fun relevant(q: String, vararg texts: String): Boolean {
+        val qt = tokens(q)
+        if (qt.isEmpty()) return false
+        val words = Store.norm(texts.joinToString(" ")).split(" ").filter { it.isNotEmpty() }
+        val hits = qt.count { t -> words.any { w -> w == t || w.contains(t) || (t.length >= 4 && Fuzzy.close(w, t)) } }
+        return hits >= 1 && hits * 2 >= qt.size
+    }
 
     private fun clean(html: String): String =
         Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
@@ -99,7 +116,7 @@ object Web {
                 val title = arr.getJSONObject(0).getString("title")
                 val sum = JSONObject(Net.get("https://$lang.wikipedia.org/api/rest_v1/page/summary/" + Net.enc(title).replace("+", "%20")))
                 val ex = sum.optString("extract")
-                if (ex.isNotBlank()) return "सर, $title: " + ex.take(700) + "\n(स्रोत: Wikipedia, $lang)"
+                if (ex.isNotBlank() && relevant(q, title, ex.take(300))) return "सर, $title: " + ex.take(700) + "\n(स्रोत: Wikipedia, $lang)"
             } catch (e: Exception) {
             }
         }
