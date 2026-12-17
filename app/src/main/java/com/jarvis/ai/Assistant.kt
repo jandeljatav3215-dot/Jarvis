@@ -154,8 +154,11 @@ object Assistant {
 
         // ---- web search ----
         searchRe.find(raw)?.let {
-            val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", it.groupValues[1].trim())
-            return Reply("ठीक है सर, खोज रहा हूँ।", i, "वेब सर्च")
+            val q = it.groupValues[1].trim()
+            val inBrowser = n.contains("ब्राउज़र") || n.contains("ब्राउजर") || n.contains("browser")
+            if (!inBrowser && Jarvis.voice.online()) Web.searchOrNull(q)?.let { r -> return Reply(r) }
+            val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q.replace(Regex("(?i)\\s*(ब्राउज़र|ब्राउजर|browser)\\s*(में|मे|me|mein|in)?\\s*"), " ").trim())
+            return Reply("ठीक है सर, ब्राउज़र में खोज रहा हूँ।", i, "वेब सर्च")
         }
 
         // ---- open app ----
@@ -187,6 +190,11 @@ object Assistant {
         val followUp = history.size >= 2 && words.size <= 9 && words.any { it in fuWords }
         if (store.aiMode != 2) {
             Skills.knowledge(n, fuzzy = !followUp)?.let { return Reply(it) }
+        }
+
+        // "वेब" chip ON: unknown questions are searched on the web first (no API call); the AI is used only if nothing is found
+        if (store.webSearch && store.aiMode != 2 && !followUp && words.size >= 2 && Jarvis.voice.online()) {
+            Web.searchOrNull(original)?.let { return Reply(it) }
         }
 
         return aiBranch(ctx, store, history, original, n, nOrig, words, false, followUp)
@@ -344,7 +352,7 @@ object Assistant {
     }
 
     private suspend fun askAi(gem: Boolean, key: String, store: Store, h: List<Msg>): String {
-        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h, store.webSearch)
+        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
         else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
         return try {
             once()

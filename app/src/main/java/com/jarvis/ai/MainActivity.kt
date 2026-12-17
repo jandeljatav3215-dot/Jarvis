@@ -214,7 +214,7 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार · v17"
+        else -> if (status.isNotEmpty()) status else "तैयार · v18"
     }
 
     if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
@@ -251,7 +251,7 @@ fun JarvisScreen() {
                     .clickable {
                         webOn = !webOn
                         Jarvis.store.webSearch = webOn
-                        Jarvis.status.value = if (webOn) "वेब सर्च चालू: AI के जवाब Google Search से जाँचे जाएँगे" else "वेब सर्च बंद"
+                        Jarvis.status.value = if (webOn) "वेब चालू: अनजाने सवाल पहले इंटरनेट पर खोजे जाएँगे (API खर्च नहीं)" else "वेब सर्च बंद"
                     }
             ) {
                 Text("वेब", color = if (webOn) CyanSoft else Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))

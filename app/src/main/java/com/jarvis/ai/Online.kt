@@ -8,11 +8,12 @@ import java.net.URL
 import java.net.URLEncoder
 
 internal object Net {
-    fun get(url: String, timeout: Int = 12000): String {
+    fun get(url: String, timeout: Int = 12000, ua: String = "Mozilla/5.0 JARVIS"): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = timeout
         c.readTimeout = timeout
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 JARVIS")
+        c.setRequestProperty("User-Agent", ua)
+        c.setRequestProperty("Accept-Language", "hi-IN,hi;q=0.9,en;q=0.8")
         try {
             if (c.responseCode !in 200..299) throw java.io.IOException("http ${c.responseCode}")
             return c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }

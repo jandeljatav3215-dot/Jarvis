@@ -1,32 +1,91 @@
 package com.jarvis.ai
 
+import android.text.Html
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.URI
+import java.net.URLDecoder
 
-/** "इंटरनेट पर खोजो ...": live Google Search through Gemini when the key allows it, otherwise free Wikipedia. */
+/**
+ * Web search with NO API key and NO AI call: DuckDuckGo (instant answer + result list), then Wikipedia.
+ * Results are shown as they are found, with the source named. Nothing is invented.
+ */
 object Web {
-    private const val SYSTEM = "तुम JARVIS हो। वेब पर खोजकर नवीनतम और सही जानकारी दो। हिंदी में, अधिकतम 5 छोटे वाक्य। जो न मिले उसे साफ़ बताओ, अंदाज़ा मत लगाओ।"
+    private const val UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
 
+    /** Always returns text for the user (a result, or an honest "nothing found"). */
     suspend fun search(q: String): String {
-        val st = Jarvis.store
         if (!Jarvis.voice.online()) return "सर, वेब सर्च के लिए इंटरनेट चाहिए। अभी नेट बंद है।"
-        var plain: String? = null
-        if (st.provider == "gemini" && st.geminiKey.isNotBlank()) {
-            try {
-                val (text, grounded) = GeminiClient.chatFull(st.geminiKey, st.geminiModel, SYSTEM, listOf(Msg("user", q)), true)
-                if (grounded) return text
-                plain = text
-            } catch (e: ClaudeException) {
-                // fall through to Wikipedia
-            }
-        }
-        wiki(q)?.let { return it }
-        return if (plain != null) plain + "\n(सर, यह उत्तर वेब से जाँचा हुआ नहीं है।)"
-        else "सर, \"$q\" के बारे में मुझे वेब पर कुछ भरोसेमंद नहीं मिला।"
+        return searchOrNull(q) ?: "सर, \"$q\" के बारे में मुझे वेब पर कुछ भरोसेमंद नहीं मिला। चाहें तो बोलिए \"ब्राउज़र में सर्च करो $q\"।"
     }
 
-    private suspend fun wiki(q: String): String? = withContext(Dispatchers.IO) {
+    /** Null when nothing useful was found (or the network failed). */
+    suspend fun searchOrNull(q: String): String? = withContext(Dispatchers.IO) {
+        val query = q.trim().take(150)
+        if (query.isEmpty()) return@withContext null
+        val sb = StringBuilder()
+        var source = ""
+
+        // 1) DuckDuckGo instant answer (short, factual)
+        try {
+            val j = JSONObject(Net.get("https://api.duckduckgo.com/?q=${Net.enc(query)}&format=json&no_html=1&skip_disambig=1&t=jarvis"))
+            val ans = j.optString("Answer").ifBlank { j.optString("AbstractText") }.ifBlank { j.optString("Definition") }
+            if (ans.isNotBlank()) {
+                sb.append("सर, ").append(ans.take(600))
+                source = "DuckDuckGo"
+            }
+        } catch (e: Exception) {
+        }
+
+        // 2) DuckDuckGo result list
+        val results = ddgResults(query)
+        if (results.isNotEmpty()) {
+            if (sb.isEmpty()) sb.append("सर, इंटरनेट पर यह मिला:")
+            else sb.append("\n\nऔर:")
+            val take = if (sb.length > 100) 2 else 3
+            results.take(take).forEachIndexed { i, r ->
+                sb.append("\n${i + 1}) ").append(r.title)
+                if (r.snippet.isNotBlank()) sb.append(" — ").append(r.snippet.take(230))
+                if (r.host.isNotBlank()) sb.append(" [").append(r.host).append("]")
+            }
+            source = "DuckDuckGo"
+        }
+
+        // 3) Wikipedia as a last free source
+        if (sb.isEmpty()) {
+            wiki(query)?.let { return@withContext it }
+            return@withContext null
+        }
+        sb.append("\n(स्रोत: ").append(source).append(")")
+        sb.toString()
+    }
+
+    private class R(val title: String, val snippet: String, val host: String)
+
+    private fun clean(html: String): String =
+        Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
+
+    private fun ddgResults(q: String): List<R> = try {
+        val page = Net.get("https://html.duckduckgo.com/html/?q=${Net.enc(q)}", ua = UA)
+        val out = ArrayList<R>()
+        for (part in page.split("class=\"result__a\"").drop(1)) {
+            val href = Regex("href=\"([^\"]+)\"").find(part)?.groupValues?.get(1) ?: continue
+            if (href.contains("y.js") || href.contains("ad_provider")) continue
+            val title = Regex(">(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(part)?.groupValues?.get(1)?.let { clean(it) } ?: continue
+            val snip = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(part)?.groupValues?.get(1)?.let { clean(it) } ?: ""
+            var link = href
+            Regex("uddg=([^&]+)").find(href)?.let { link = URLDecoder.decode(it.groupValues[1], "UTF-8") }
+            val host = try { URI(if (link.startsWith("//")) "https:$link" else link).host?.removePrefix("www.") ?: "" } catch (e: Exception) { "" }
+            if (title.isNotBlank()) out.add(R(title, snip, host))
+            if (out.size >= 4) break
+        }
+        out
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun wiki(q: String): String? {
         for (lang in listOf("hi", "en")) {
             try {
                 val s = JSONObject(Net.get("https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=${Net.enc(q)}&format=json&srlimit=1&utf8=1"))
@@ -35,10 +94,10 @@ object Web {
                 val title = arr.getJSONObject(0).getString("title")
                 val sum = JSONObject(Net.get("https://$lang.wikipedia.org/api/rest_v1/page/summary/" + Net.enc(title).replace("+", "%20")))
                 val ex = sum.optString("extract")
-                if (ex.isNotBlank()) return@withContext "सर, $title: " + ex.take(700) + "\n(स्रोत: Wikipedia, $lang)"
+                if (ex.isNotBlank()) return "सर, $title: " + ex.take(700) + "\n(स्रोत: Wikipedia, $lang)"
             } catch (e: Exception) {
             }
         }
-        null
+        return null
     }
 }
