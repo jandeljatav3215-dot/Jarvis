@@ -97,6 +97,7 @@ object Assistant {
         callCmd(ctx, raw)?.let { return it }
         phoneCmd(ctx, n, words)?.let { return it }
         Extras.handle(ctx, original, n, words)?.let { return it }
+        AppLinks.handle(ctx, original, words, history)?.let { return it }
         Skills.handle(raw, n, words)?.let { return it }
 
         // ---- greeting / identity ----
