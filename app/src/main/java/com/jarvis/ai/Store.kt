@@ -204,11 +204,72 @@ class Store(private val ctx: Context) {
         emptyMap()
     }
 
+    /** Teaching a new answer for a known question keeps the old answer in a version list: nothing is lost. */
     fun teach(question: String, answer: String) {
         val o = JSONObject(p.getString("learned", "{}"))
-        o.put(norm(question), answer.trim())
+        val k = norm(question)
+        val old = o.optString(k)
+        if (old.isNotEmpty() && old != answer.trim()) pushOld(k, old)
+        o.remove(k) // re-insert so the newest knowledge is last
+        o.put(k, answer.trim())
         p.edit().putString("learned", o.toString()).apply()
     }
+
+    private fun pushOld(k: String, old: String) {
+        val h = JSONObject(p.getString("learn_old", "{}"))
+        val a = h.optJSONArray("$k") ?: JSONArray()
+        a.put(JSONObject().put("a", old).put("ts", System.currentTimeMillis()))
+        val keep = JSONArray()
+        for (i in maxOf(0, a.length() - 5) until a.length()) keep.put(a.get(i))
+        h.put(k, keep)
+        p.edit().putString("learn_old", h.toString()).apply()
+    }
+
+    /** Older answers that were replaced by newer teaching, oldest first. */
+    fun oldVersions(question: String): List<String> = try {
+        val a = JSONObject(p.getString("learn_old", "{}")).optJSONArray(norm(question)) ?: JSONArray()
+        (0 until a.length()).map { a.getJSONObject(it).getString("a") }
+    } catch (e: Exception) { emptyList() }
+
+    fun learnedKeysWithOld(): List<String> = try {
+        JSONObject(p.getString("learn_old", "{}")).keys().asSequence().toList()
+    } catch (e: Exception) { emptyList() }
+
+    // ---- things learned automatically from the internet (kept, never silently overwritten by unrelated data) ----
+    class WebMem(val q: String, val a: String, val ts: Long, val uses: Int)
+
+    fun webMem(): List<WebMem> = try {
+        val a = JSONArray(p.getString("web_mem", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); WebMem(o.getString("q"), o.getString("a"), o.optLong("ts"), o.optInt("u")) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun saveWebMem(l: List<WebMem>) {
+        val arr = JSONArray()
+        l.forEach { arr.put(JSONObject().put("q", it.q).put("a", it.a).put("ts", it.ts).put("u", it.uses)) }
+        p.edit().putString("web_mem", arr.toString()).apply()
+    }
+
+    /** Remembers a web answer. Same question = refreshed (old text goes to the version list). Only when full are the least-used web items dropped. */
+    fun rememberWeb(question: String, answer: String) {
+        val k = norm(question)
+        if (k.length < 3 || answer.length < 20) return
+        val cur = webMem()
+        val prev = cur.firstOrNull { it.q == k }
+        if (prev != null && prev.a != answer.take(1200)) pushOld("web:$k", prev.a)
+        val list = cur.filter { it.q != k }.toMutableList()
+        list.add(WebMem(k, answer.take(1200), System.currentTimeMillis(), (prev?.uses ?: 0)))
+        while (list.size > 150) {
+            val drop = list.minWithOrNull(compareBy<WebMem>({ it.uses }, { it.ts })) ?: break
+            list.remove(drop)
+        }
+        saveWebMem(list)
+    }
+
+    fun touchWebMem(k: String) {
+        saveWebMem(webMem().map { if (it.q == k) WebMem(it.q, it.a, it.ts, it.uses + 1) else it })
+    }
+
+    fun clearWebMem() { p.edit().remove("web_mem").apply() }
 
     // ---- facts / preferences about the user ----
     fun facts(): List<String> = try {
@@ -224,7 +285,7 @@ class Store(private val ctx: Context) {
     }
 
     fun clearMemory() {
-        p.edit().remove("learned").remove("facts").apply()
+        p.edit().remove("learned").remove("facts").remove("learn_old").remove("web_mem").apply()
     }
 
     // ---- diary / expenses / city / long-term summary ----
@@ -287,6 +348,8 @@ class Store(private val ctx: Context) {
         val o = JSONObject().put("jarvis_backup", 1)
         o.put("facts", JSONArray(facts()))
         o.put("learned", JSONObject(learned()))
+        o.put("learn_old", JSONObject(p.getString("learn_old", "{}")))
+        o.put("web_mem", JSONArray(p.getString("web_mem", "[]")))
         o.put("tasks", JSONArray(p.getString("tasks", "[]")))
         o.put("diary", JSONArray(p.getString("diary", "[]")))
         o.put("expenses", JSONArray(p.getString("expenses", "[]")))
@@ -300,6 +363,8 @@ class Store(private val ctx: Context) {
             val e = p.edit()
             o.optJSONArray("facts")?.let { e.putString("facts", it.toString()) }
             o.optJSONObject("learned")?.let { e.putString("learned", it.toString()) }
+            o.optJSONObject("learn_old")?.let { e.putString("learn_old", it.toString()) }
+            o.optJSONArray("web_mem")?.let { e.putString("web_mem", it.toString()) }
             o.optJSONArray("tasks")?.let { e.putString("tasks", it.toString()) }
             o.optJSONArray("diary")?.let { e.putString("diary", it.toString()) }
             o.optJSONArray("expenses")?.let { e.putString("expenses", it.toString()) }

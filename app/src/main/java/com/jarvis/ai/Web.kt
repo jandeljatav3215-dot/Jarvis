@@ -54,11 +54,16 @@ object Web {
 
         // 3) Wikipedia as a last free source
         if (sb.isEmpty()) {
-            wiki(query)?.let { return@withContext it }
+            wiki(query)?.let {
+                try { Jarvis.store.rememberWeb(query, it) } catch (e: Exception) { }
+                return@withContext it
+            }
             return@withContext null
         }
         sb.append("\n(स्रोत: ").append(source).append(")")
-        sb.toString()
+        val text = sb.toString()
+        try { Jarvis.store.rememberWeb(query, text) } catch (e: Exception) { }
+        text
     }
 
     private class R(val title: String, val snippet: String, val host: String)

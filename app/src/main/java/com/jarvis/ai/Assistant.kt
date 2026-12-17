@@ -75,6 +75,8 @@ object Assistant {
             return Reply("ठीक है सर, मैं याद रखूँगा।")
         }
 
+        learnCmd(original, n, words, history)?.let { return it }
+
         nameRe.find(original)?.let {
             store.addFact("उपयोगकर्ता का नाम ${it.groupValues[1].trim()} है")
             return Reply("ठीक है सर, मैं याद रखूँगा।")
@@ -183,6 +185,22 @@ object Assistant {
         learned.entries.firstOrNull { it.key.length >= 4 && (n.contains(it.key) || nOrig.contains(it.key)) }?.let { return Reply(it.value) }
         if (learned.isNotEmpty() && n.length <= 80) {
             Fuzzy.Idx(learned.entries.map { it.key to it.value }).best(nOrig, 0.75)?.let { return Reply(it) }
+        }
+
+        // ---- things learned earlier from the internet (works offline too; fresh search is preferred if it is old and we are online) ----
+        run {
+            val wm = store.webMem()
+            if (wm.isNotEmpty() && words.size >= 2 && n.length <= 80) {
+                val hit = Fuzzy.Idx(wm.map { it.q to it }).best(nOrig, 0.8)
+                if (hit != null) {
+                    val ageDays = (System.currentTimeMillis() - hit.ts) / 86_400_000L
+                    if (!Jarvis.voice.online() || ageDays < 3) {
+                        store.touchWebMem(hit.q)
+                        val d = java.text.SimpleDateFormat("d MMM", java.util.Locale("hi", "IN")).format(java.util.Date(hit.ts))
+                        return Reply(hit.a + "\n(यह मैंने पहले इंटरनेट से सीखा था, $d को।)")
+                    }
+                }
+            }
         }
 
         // ---- built-in knowledge (class 12 study material, basic facts) ----
@@ -363,6 +381,53 @@ object Assistant {
         }
     }
 
+    // ---------------- continual learning ----------------
+    private val saveThisRe = Regex("^(?:इसे|इसको|यह|ये|यह जवाब|इस जवाब को)\\s*(?:याद रखो|याद रख लो|सीख लो|सीखो|सेव करो|save)", RegexOption.IGNORE_CASE)
+    private val fixRe = Regex("^(?:नहीं|गलत|ग़लत|wrong|no)[,।\\s]*(?:सही\\s+(?:जवाब|उत्तर)|correct\\s+answer)\\s*(?:है|यह है|is)?\\s*[:\\-]?\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val oldRe = Regex("^(.+?)\\s+(?:का|के)\\s+पुराने?\\s+(?:जवाब|उत्तर)", RegexOption.IGNORE_CASE)
+
+    /** Learning that never forgets: save an answer, correct one, see old versions, see what was learned. */
+    private fun learnCmd(original: String, n: String, words: List<String>, history: List<Msg>): Reply? {
+        val store = Jarvis.store
+        val lastA = history.lastOrNull { it.role == "assistant" }?.text
+        val lastQ = history.lastOrNull { it.role == "user" && Store.norm(it.text) != n }?.text
+
+        if (words.size <= 6 && saveThisRe.containsMatchIn(original.trim())) {
+            if (lastA == null || lastQ == null) return Reply("सर, सेव करने के लिए पहले कोई सवाल और जवाब होना चाहिए।")
+            store.teach(lastQ, lastA.take(900))
+            return Reply("ठीक है सर, \"${lastQ.take(60)}\" का यह जवाब मैंने सीख लिया। अगली बार यही बताऊँगा, और पुराना कुछ नहीं भूलूँगा।")
+        }
+        fixRe.find(original.trim().trimEnd('।', '.'))?.let {
+            val fixed = it.groupValues[1].trim().removeSuffix(" है").trim()
+            if (lastQ == null) return Reply("सर, किस सवाल का जवाब सुधारना है? पहले वह सवाल पूछिए।")
+            store.teach(lastQ, fixed)
+            return Reply("धन्यवाद सर, सुधार दर्ज कर लिया। \"${lastQ.take(60)}\" का सही जवाब अब यही रहेगा। पुराना जवाब भी सुरक्षित रखा है।")
+        }
+        oldRe.find(original.trim())?.let {
+            val q = it.groupValues[1].trim()
+            val key = Store.norm(q)
+            val keys = store.learned().keys + store.learnedKeysWithOld()
+            val k = keys.firstOrNull { x -> x == key } ?: keys.firstOrNull { x -> Fuzzy.same(x, key) || x.contains(key) || key.contains(x) }
+            val old = if (k != null) store.oldVersions(k) else emptyList()
+            return if (old.isEmpty()) Reply("सर, \"$q\" का कोई पुराना जवाब मेरे पास नहीं है।")
+            else Reply("सर, \"$q\" के पुराने जवाब: " + old.mapIndexed { i, x -> "${i + 1}) ${x.take(250)}" }.joinToString("। ") + "। अभी का जवाब: " + (store.learned()[k] ?: "-").take(250), forceSpeak = true)
+        }
+        if (words.size <= 8 && n.contains("इंटरनेट") && n.contains("सीख") && listOf("मिटा", "हटा", "भुला", "clear").any { n.contains(it) }) {
+            store.clearWebMem()
+            return Reply("ठीक है सर, इंटरनेट से सीखी हुई बातें मिटा दीं। आपके सिखाए जवाब और याद रखी बातें सुरक्षित हैं।")
+        }
+        if (words.size <= 8 && n.contains("सीख") && (n.contains("क्या") || n.contains("कितना") || n.contains("रिपोर्ट") || n.contains("हिसाब")) && !n.startsWith("सीखो")) {
+            val l = store.learned()
+            val w = store.webMem()
+            val sb = StringBuilder("सर, अब तक मैंने आपसे ${l.size} जवाब सीखे हैं, इंटरनेट से ${w.size} बातें सीखी हैं, और आपके बारे में ${store.facts().size} बातें याद हैं।")
+            l.keys.lastOrNull()?.let { sb.append(" आपसे सबसे नया: \"${it.take(50)}\"।") }
+            w.maxByOrNull { it.ts }?.let { sb.append(" इंटरनेट से सबसे नया: \"${it.q.take(50)}\"।") }
+            sb.append(" नई जानकारी आने पर पुरानी नहीं मिटती। बदले हुए जवाबों के पुराने रूप भी रखता हूँ।")
+            return Reply(sb.toString(), forceSpeak = true)
+        }
+        return null
+    }
+
     private fun findApp(ctx: Context, name: String): Reply {
         val pm = ctx.packageManager
         val target = (aliases[name] ?: name).lowercase()
@@ -433,7 +498,7 @@ object Assistant {
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
 ${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
-${(if (store.memoryOn) store.learned() else emptyMap()).entries.take(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
+${(if (store.memoryOn) store.learned() else emptyMap()).entries.toList().takeLast(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }
 }
