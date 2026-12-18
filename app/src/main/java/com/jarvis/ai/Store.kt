@@ -294,6 +294,11 @@ class Store(private val ctx: Context) {
         get() = p.getInt("ai_mode", 1)
         set(v) { p.edit().putInt("ai_mode", v.coerceIn(0, 2)).apply() }
 
+    /** "हे जार्विस" hands-free listening, only while the app is open on screen. */
+    var handsFree: Boolean
+        get() = p.getBoolean("hands_free", false)
+        set(v) { p.edit().putBoolean("hands_free", v).apply() }
+
     /** When on, Gemini answers use live Google Search (if the key allows it). */
     var webSearch: Boolean
         get() = p.getBoolean("web_on", false)

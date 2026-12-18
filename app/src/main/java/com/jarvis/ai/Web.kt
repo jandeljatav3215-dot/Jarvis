@@ -20,50 +20,67 @@ object Web {
         return searchOrNull(q) ?: "सर, \"$q\" के बारे में मुझे वेब पर कुछ भरोसेमंद नहीं मिला। चाहें तो बोलिए \"ब्राउज़र में सर्च करो $q\"।"
     }
 
-    /** Null when nothing useful was found (or the network failed). */
+    /** Null when nothing useful was found (or the network failed). The reply is ONE short answer with its source, not a list. */
     suspend fun searchOrNull(q: String): String? = withContext(Dispatchers.IO) {
         val query = q.trim().take(150)
         if (query.isEmpty()) return@withContext null
-        val sb = StringBuilder()
-        var source = ""
+        var text: String? = null
 
         // 1) DuckDuckGo instant answer (short, factual)
         try {
             val j = JSONObject(Net.get("https://api.duckduckgo.com/?q=${Net.enc(query)}&format=json&no_html=1&skip_disambig=1&t=jarvis"))
             val ans = j.optString("Answer").ifBlank { j.optString("AbstractText") }.ifBlank { j.optString("Definition") }
-            if (ans.isNotBlank() && relevant(query, ans, j.optString("Heading"))) {
-                sb.append("सर, ").append(ans.take(600))
-                source = "DuckDuckGo"
+            val head = j.optString("Heading")
+            if (ans.isNotBlank() && relevant(query, ans, head)) {
+                val src = j.optString("AbstractSource").ifBlank { "DuckDuckGo" }
+                text = "सर, " + shorten(query, head, ans) + "\n(स्रोत: $src)"
             }
         } catch (e: Exception) {
         }
 
-        // 2) DuckDuckGo result list
-        val results = ddgResults(query).filter { relevant(query, it.title, it.snippet) }
-        if (results.isNotEmpty()) {
-            if (sb.isEmpty()) sb.append("सर, इंटरनेट पर यह मिला:")
-            else sb.append("\n\nऔर:")
-            val take = if (sb.length > 100) 2 else 3
-            results.take(take).forEachIndexed { i, r ->
-                sb.append("\n${i + 1}) ").append(r.title)
-                if (r.snippet.isNotBlank()) sb.append(" — ").append(r.snippet.take(230))
-                if (r.host.isNotBlank()) sb.append(" [").append(r.host).append("]")
+        // 2) the best matching DuckDuckGo result, cut down to the one or two sentences that answer the question
+        if (text == null) {
+            val results = ddgResults(query).filter { relevant(query, it.title, it.snippet) }
+            val best = results.withIndex().maxByOrNull { (i, r) -> score(query, r) * 10 - i }?.value
+            if (best != null) {
+                val snip = best.snippet.ifBlank { best.title }
+                text = "सर, " + shorten(query, best.title, snip) + "\n(स्रोत: " + best.host.ifBlank { "DuckDuckGo" } + ")"
             }
-            source = "DuckDuckGo"
         }
 
         // 3) Wikipedia as a last free source
-        if (sb.isEmpty()) {
-            wiki(query)?.let {
-                try { Jarvis.store.rememberWeb(query, it) } catch (e: Exception) { }
-                return@withContext it
-            }
-            return@withContext null
-        }
-        sb.append("\n(स्रोत: ").append(source).append(")")
-        val text = sb.toString()
-        try { Jarvis.store.rememberWeb(query, text) } catch (e: Exception) { }
+        if (text == null) text = wiki(query)
+
+        text?.let { try { Jarvis.store.rememberWeb(query, it) } catch (e: Exception) { } }
         text
+    }
+
+    private fun score(q: String, r: R): Int {
+        val qt = tokens(q)
+        val w = Store.norm(r.title + " " + r.snippet).split(" ")
+        var sc = qt.count { t -> w.any { it == t || it.contains(t) } }
+        val devQ = q.any { it in '\u0900'..'\u097F' }
+        if (devQ && r.snippet.any { it in '\u0900'..'\u097F' }) sc += 2
+        if (r.host.endsWith("wikipedia.org")) sc += 1
+        return sc
+    }
+
+    private fun sentences(t: String): List<String> =
+        t.replace("...", " ").replace("…", " ").split(Regex("(?<=[।.!?])\\s+")).map { it.trim() }.filter { it.length >= 8 }
+
+    /** Keeps only the sentence that answers the question (plus the one before it if it starts with "इसकी / यह / it"). */
+    private fun shorten(q: String, title: String, text: String, max: Int = 260): String {
+        val ss = sentences(text)
+        if (ss.isEmpty()) return text.take(max).trim()
+        val titleToks = Store.norm(title).split(" ").toSet()
+        val qt = tokens(q)
+        val need = qt.filter { it !in titleToks }.ifEmpty { qt }
+        fun sc(s: String): Int { val w = Store.norm(s).split(" "); return need.count { t -> w.any { it == t || it.contains(t) } } }
+        val bi = ss.indices.maxByOrNull { sc(ss[it]) * 10 - it } ?: 0
+        val sb = StringBuilder()
+        if (bi > 0 && Regex("^(?:इस|इसकी|इसका|इसके|यह|ये|वह|वे|उसकी|उसका|it|its|this|they)(?:\\s|$)", RegexOption.IGNORE_CASE).containsMatchIn(ss[bi])) sb.append(ss[bi - 1]).append(' ')
+        sb.append(ss[bi])
+        return sb.toString().take(max).trim()
     }
 
     private class R(val title: String, val snippet: String, val host: String)
@@ -116,7 +133,7 @@ object Web {
                 val title = arr.getJSONObject(0).getString("title")
                 val sum = JSONObject(Net.get("https://$lang.wikipedia.org/api/rest_v1/page/summary/" + Net.enc(title).replace("+", "%20")))
                 val ex = sum.optString("extract")
-                if (ex.isNotBlank() && relevant(q, title, ex.take(300))) return "सर, $title: " + ex.take(700) + "\n(स्रोत: Wikipedia, $lang)"
+                if (ex.isNotBlank() && relevant(q, title, ex.take(300))) return "सर, " + shorten(q, title, ex) + "\n(स्रोत: $lang.wikipedia.org)"
             } catch (e: Exception) {
             }
         }

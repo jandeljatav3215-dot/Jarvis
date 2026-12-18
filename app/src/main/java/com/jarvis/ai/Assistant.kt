@@ -196,8 +196,9 @@ object Assistant {
                     val ageDays = (System.currentTimeMillis() - hit.ts) / 86_400_000L
                     if (!Jarvis.voice.online() || ageDays < 3) {
                         store.touchWebMem(hit.q)
-                        val d = java.text.SimpleDateFormat("d MMM", java.util.Locale("hi", "IN")).format(java.util.Date(hit.ts))
-                        return Reply(hit.a + "\n(यह मैंने पहले इंटरनेट से सीखा था, $d को।)")
+                        val cal = java.util.Calendar.getInstance().apply { timeInMillis = hit.ts }
+                        val mon = listOf("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")[cal.get(java.util.Calendar.MONTH)]
+                        return Reply(hit.a + "\n(पहले सीखा हुआ: ${cal.get(java.util.Calendar.DAY_OF_MONTH)} $mon)")
                     }
                 }
             }

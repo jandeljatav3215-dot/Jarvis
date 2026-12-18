@@ -43,6 +43,7 @@ import androidx.core.content.FileProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -77,8 +78,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); Jarvis.appVisible = true }
-    override fun onStop() { super.onStop(); Jarvis.appVisible = false }
+    override fun onStart() { super.onStart(); Jarvis.appVisible = true; HandsFree.onVisible() }
+    override fun onStop() { super.onStop(); Jarvis.appVisible = false; HandsFree.onHidden() }
 }
 
 @Composable
@@ -89,6 +90,12 @@ fun JarvisScreen() {
     val listening by Jarvis.voice.listening.collectAsState()
     val speaking by Jarvis.voice.speaking.collectAsState()
     val status by Jarvis.status.collectAsState()
+    val handsFree by HandsFree.active.collectAsState()
+    DisposableEffect(handsFree) {
+        val w = (ctx as? android.app.Activity)?.window
+        if (handsFree) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     var input by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var showStudy by remember { mutableStateOf(false) }
@@ -188,16 +195,18 @@ fun JarvisScreen() {
     fun listenNow() {
         withMic {
             Jarvis.status.value = ""
+            HandsFree.manualStart()
             Jarvis.voice.listen(
                 onPartial = { input = it },
                 onFinal = { t ->
+                    HandsFree.manualEnd()
                     input = ""
                     val img = pendingImage
                     if (t.isBlank()) Jarvis.status.value = Voice.errorText(7)
                     else if (img != null) { pendingImage = null; Jarvis.submitImage(img, t) }
                     else Jarvis.submit(t)
                 },
-                onError = { c -> Jarvis.status.value = Voice.errorText(c) }
+                onError = { c -> HandsFree.manualEnd(); Jarvis.status.value = Voice.errorText(c) }
             )
         }
     }
@@ -214,7 +223,7 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else "तैयार · v20"
+        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v21"
     }
 
     if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
@@ -301,7 +310,7 @@ fun JarvisScreen() {
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = {
                 try {
                     val dir = File(ctx.cacheDir, "images").apply { mkdirs() }
@@ -319,6 +328,13 @@ fun JarvisScreen() {
             FilledTonalButton(onClick = { showEditor = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                 EditIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("एडिटर", fontSize = 12.sp)
             }
+            FilledTonalButton(
+                onClick = { if (handsFree) HandsFree.disable() else withMic { HandsFree.enable() } },
+                colors = if (handsFree) ButtonDefaults.filledTonalButtonColors(containerColor = Cyan.copy(alpha = 0.35f)) else ButtonDefaults.filledTonalButtonColors(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                MicIcon(if (handsFree) CyanSoft else Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text(if (handsFree) "हे जार्विस ✓" else "हे जार्विस", fontSize = 12.sp, maxLines = 1)
+            }
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -332,8 +348,8 @@ fun JarvisScreen() {
                 keyboardActions = KeyboardActions(onSend = { send() })
             )
             Spacer(Modifier.width(6.dp))
-            FilledTonalIconButton(onClick = { if (listening) Jarvis.voice.stopListening() else listenNow() }, modifier = Modifier.size(44.dp)) {
-                if (listening) StopIcon(Cyan, 22.dp) else MicIcon(Cyan, 24.dp)
+            FilledTonalIconButton(onClick = { if (listening && !handsFree) Jarvis.voice.stopListening() else listenNow() }, modifier = Modifier.size(44.dp)) {
+                if (listening && !handsFree) StopIcon(Cyan, 22.dp) else MicIcon(Cyan, 24.dp)
             }
             Spacer(Modifier.width(6.dp))
             FilledIconButton(onClick = { send() }, modifier = Modifier.size(44.dp)) { SendIcon(Bg, 22.dp) }
