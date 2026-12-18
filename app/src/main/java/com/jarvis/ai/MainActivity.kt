@@ -100,6 +100,7 @@ fun JarvisScreen() {
     var showSettings by remember { mutableStateOf(false) }
     var showStudy by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
+    var showLive by remember { mutableStateOf(false) }
     val openEditor by Jarvis.openEditor.collectAsState()
     LaunchedEffect(openEditor) { if (openEditor) { showEditor = true; Jarvis.openEditor.value = false } }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -223,10 +224,10 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v21"
+        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v22"
     }
 
-    if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
+    if (showLive) { LiveScreen { showLive = false } } else if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -311,6 +312,11 @@ fun JarvisScreen() {
 
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(
+                onClick = { withMic { showLive = true } },
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Cyan.copy(alpha = 0.35f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) { MicIcon(CyanSoft, 18.dp); Spacer(Modifier.width(6.dp)); Text("लाइव", fontSize = 12.sp, maxLines = 1) }
             FilledTonalButton(onClick = {
                 try {
                     val dir = File(ctx.cacheDir, "images").apply { mkdirs() }

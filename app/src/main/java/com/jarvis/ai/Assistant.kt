@@ -500,7 +500,7 @@ object Assistant {
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
-${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
+${if (Jarvis.live) "- अभी लाइव आवाज़ बातचीत चल रही है: जवाब 1 से 2 छोटे, बोलचाल वाले वाक्यों में दो, जैसे कोई समझदार साथी बात करता है। ज़रूरत हो तो अंत में एक छोटा सवाल पूछो।\n" else ""}${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
 ${(if (store.memoryOn) store.learned() else emptyMap()).entries.toList().takeLast(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }

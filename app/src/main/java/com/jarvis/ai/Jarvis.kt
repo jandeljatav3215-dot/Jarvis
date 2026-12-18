@@ -31,6 +31,8 @@ object Jarvis {
     var pendingCall: Contacts.C? = null
 
     @Volatile var appVisible = false
+    /** True while the full-screen Live conversation is open (replies become shorter and chattier). */
+    @Volatile var live = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     const val CH_SERVICE = "jarvis_service"

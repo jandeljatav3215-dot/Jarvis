@@ -2,6 +2,7 @@ package com.jarvis.ai
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -132,8 +133,9 @@ class Voice(private val app: Context) {
                 }
 
                 override fun onResults(results: Bundle?) {
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                    val text = try { pick(list, conf) } catch (_: Exception) { list.firstOrNull().orEmpty() }
                     finish(r)
                     finalCb(text)
                 }
@@ -143,7 +145,14 @@ class Voice(private val app: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                // wait a little longer before deciding the sentence is over, so slow speakers are not cut off
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+                // tell the recogniser which words to expect (JARVIS, app names, command words)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    try { putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(biasList())) } catch (_: Exception) { }
+                }
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
                 // No internet: ask for the on-device (offline) recogniser; needs the Hindi offline pack from the Google app.
                 if (!online()) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -151,6 +160,47 @@ class Voice(private val app: Context) {
             listening.value = true
             r.startListening(i)
         }
+    }
+
+    // ---- hearing helpers ----
+    private val baseWords = listOf(
+        "जार्विस", "हे जार्विस", "खोलो", "चलाओ", "बजाओ", "बंद करो", "चालू करो", "कॉल करो", "फोन लगाओ", "मौसम", "खबर", "समय", "तारीख", "अलार्म", "टाइमर", "टॉर्च", "गाना",
+        "यूट्यूब", "व्हाट्सएप", "सर्च करो", "नोट करो", "याद रखो", "काम जोड़ो", "टास्क", "बताओ", "सुनाओ", "रास्ता", "नक्शा", "संदेश भेजो", "फोटो", "बैटरी", "वाईफाई", "ब्लूटूथ",
+        "लाइव मोड", "दोहराओ", "अगला सवाल", "क्विज़"
+    )
+    @Volatile private var appWords: List<String>? = null
+
+    private fun appLabels(): List<String> {
+        appWords?.let { return it }
+        val l = try {
+            val pm = app.packageManager
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.loadLabel(pm).toString() }.filter { it.length in 3..20 }.distinct().take(60)
+        } catch (_: Exception) { emptyList() }
+        appWords = l
+        return l
+    }
+
+    private fun biasList(): List<String> = baseWords + appLabels().take(40)
+
+    private val vocab: Set<String> by lazy {
+        (baseWords + appLabels()).flatMap { Store.norm(it).split(" ") }.filter { it.length >= 3 }.toSet()
+    }
+
+    /** The speech engine gives several guesses: take the one that is confident AND uses words JARVIS actually knows. */
+    private fun pick(list: List<String>, conf: FloatArray?): String {
+        if (list.size <= 1) return list.firstOrNull().orEmpty()
+        val v = vocab
+        var best = list[0]; var bestScore = -1.0
+        list.forEachIndexed { i, c ->
+            val words = Store.norm(c).split(" ").filter { it.isNotEmpty() }
+            if (words.isEmpty()) return@forEachIndexed
+            val base = if (conf != null && i < conf.size && conf[i] >= 0f) conf[i].toDouble() else 1.0 - i * 0.12
+            val known = words.count { it in v || (it.length >= 4 && v.any { x -> Fuzzy.close(it, x) }) }.toDouble() / words.size
+            val score = base + 0.25 * known
+            if (score > bestScore) { bestScore = score; best = c }
+        }
+        return best
     }
 
     fun online(): Boolean = try {
