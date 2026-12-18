@@ -163,7 +163,8 @@ object HandsFree {
                     if (live.value) stopLive("लाइव बंद: $m")
                 } else holdUntil = now() + 2500
             }
-            else -> listenAgainSoon() // nothing heard: just listen again
+            6, 7 -> listenAgainSoon() // nothing heard: just listen again
+            else -> holdUntil = now() + 1500 // unknown error: wait a moment, never spin
         }
     }
 
