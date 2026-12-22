@@ -255,6 +255,6 @@ object HandsFree {
     private fun runCommand(cmd: String) {
         lastActive = now()
         holdUntil = now() + 1200
-        Jarvis.submit(cmd, fromBackground = true)
+        Jarvis.submit(cmd, fromBackground = true, viaVoice = true)
     }
 }

@@ -51,7 +51,8 @@ object Assistant {
         "ऊपर", "पहले", "तुमने", "आपने", "और", "आगे", "फिर", "मतलब", "क्यों", "isko", "iska", "isse", "usko", "uska", "previous", "above", "earlier", "that", "this", "it", "again", "more"
     )
 
-    suspend fun respond(ctx: Context, input: String, history: List<Msg>): Reply {
+    suspend fun respond(ctx: Context, rawInput: String, history: List<Msg>): Reply {
+        val input = Jarvis.store.applyFixes(rawInput) // corrections the user taught ("मैंने X कहा था")
         val fm = forceAiRe.find(input.trim())
         val forceAi = fm != null
         val original = fm?.groupValues?.get(1)?.trim() ?: input.trim()
@@ -61,6 +62,9 @@ object Assistant {
         val words = n.split(" ").filter { it.isNotEmpty() }
         val store = Jarvis.store
         if (forceAi) return aiBranch(ctx, store, history, original, n, nOrig, words, true)
+
+        Tone.command(original, n, words)?.let { return it }
+        fixCmd(ctx, original, n, words, history)?.let { return it }
 
         // ---- teaching & memory (uses the exact words the user typed) ----
         (teachRe1.find(original) ?: teachRe2.find(original))?.let {
@@ -101,6 +105,8 @@ object Assistant {
         Extras.handle(ctx, original, n, words)?.let { return it }
         AppLinks.handle(ctx, original, words, history)?.let { return it }
         Skills.handle(raw, n, words)?.let { return it }
+
+        Tone.chat(n, words)?.let { return Reply(it) }
 
         // ---- greeting / identity ----
         if (n in setOf("हेलो", "हैलो", "hello", "hi", "नमस्ते", "namaste", "hey jarvis", "हे जार्विस")) return Reply(GREETING + Skills.pendingNote())
@@ -384,6 +390,51 @@ object Assistant {
         }
     }
 
+    // ---------------- "मैंने X कहा था": learning how the user really speaks ----------------
+    private val saidRe1 = Regex("^(?:नहीं[,।\\s]*)?(?:मैंने|मैने)\\s+(.{2,80}?)\\s+(?:कहा|बोला)(?:\\s+था)?$")
+    private val saidRe2 = Regex("^(?:नहीं[,।\\s]*)?(?:मेरा\\s+मतलब|मतलब)\\s+(.{2,80}?)(?:\\s+(?:था|है))?$")
+
+    private suspend fun fixCmd(ctx: Context, original: String, n: String, words: List<String>, history: List<Msg>): Reply? {
+        val store = Jarvis.store
+        val t = original.trim().trimEnd('।', '.', '!', '?')
+        val m = saidRe1.find(t) ?: saidRe2.find(t)
+        if (m != null) {
+            val meant = m.groupValues[1].trim()
+            val heard = history.lastOrNull { it.role == "user" && Store.norm(it.text) != n }?.text
+            if (heard == null) return Reply("सर, किस बात का सुधार करना है? पहले वह बात बोलिए जो मैंने ग़लत सुनी।")
+            store.addFix(heard, meant)
+            val r = respond(ctx, meant, history + Msg("user", meant))
+            return r.copy(text = "सुधार याद कर लिया सर: \"${heard.take(40)}\" का मतलब \"${meant.take(40)}\"। " + r.text)
+        }
+        if (words.size <= 6 && n.contains("सुधार") && (n.contains("सूची") || n.contains("कितने") || n.contains("क्या क्या"))) {
+            val f = store.fixes()
+            return if (f.isEmpty()) Reply("सर, अभी कोई सुधार नहीं सिखाया गया। ग़लत सुनूँ तो बोलिए \"मैंने ... कहा था\"।")
+            else Reply("सर, मैंने ${f.size} सुधार सीखे हैं: " + f.entries.take(6).joinToString("। ") { "\"${it.key.take(30)}\" यानी \"${it.value.take(30)}\"" }, forceSpeak = true)
+        }
+        if (words.size <= 6 && n.contains("सुधार") && listOf("भूल", "मिटा", "हटा", "clear").any { n.contains(it) }) {
+            store.clearFixes(); return Reply("ठीक है सर, सिखाए हुए सारे सुधार मिटा दिए।")
+        }
+        if (words.size <= 6 && listOf("पूछना बंद", "कन्फर्म बंद", "पूछे बिना", "बिना पूछे").any { n.contains(it) }) {
+            store.confirmVoice = false; return Reply("ठीक है सर, अब कॉल और मैसेज से पहले दोबारा नहीं पूछूँगा।")
+        }
+        if (words.size <= 6 && listOf("पूछकर करो", "पूछ कर करो", "कन्फर्म करो", "पूछना चालू", "पहले पूछो").any { n.contains(it) }) {
+            store.confirmVoice = true; return Reply("ठीक है सर, कॉल और मैसेज से पहले पूछ लिया करूँगा कि मैंने सही सुना या नहीं।")
+        }
+        // quick switches by voice instead of buttons
+        if (words.size <= 5 && n.contains("वेब") && !n.contains("सर्च करो") && listOf("चालू", "बंद").any { n.contains(it) }) {
+            val on = n.contains("चालू"); store.webSearch = on
+            return Reply(if (on) "ठीक है सर, अब अनजाने सवाल पहले इंटरनेट पर खोजूँगा।" else "ठीक है सर, वेब सर्च बंद कर दिया।")
+        }
+        if (words.size <= 6 && (n.contains("हे जार्विस") || n.contains("हैंड्स फ्री") || n.contains("हैंड्सफ्री")) && listOf("चालू", "बंद").any { n.contains(it) }) {
+            return if (n.contains("चालू")) {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    Reply("सर, पहले माइक की अनुमति दीजिए। माइक बटन एक बार दबाइए।")
+                else { HandsFree.enable(); Reply("ठीक है सर, हे जार्विस मोड चालू। यह तभी सुनेगा जब ऐप खुला हो।") }
+            } else { HandsFree.disable(); Reply("ठीक है सर, हे जार्विस मोड बंद।") }
+        }
+        return null
+    }
+
     // ---------------- continual learning ----------------
     private val saveThisRe = Regex("^(?:इसे|इसको|यह|ये|यह जवाब|इस जवाब को)\\s*(?:याद रखो|याद रख लो|सीख लो|सीखो|सेव करो|save)", RegexOption.IGNORE_CASE)
     private val fixRe = Regex("^(?:नहीं|गलत|ग़लत|wrong|no)[,।\\s]*(?:सही\\s+(?:जवाब|उत्तर)|correct\\s+answer)\\s*(?:है|यह है|is)?\\s*[:\\-]?\\s*(.+)$", RegexOption.IGNORE_CASE)
@@ -494,7 +545,7 @@ object Assistant {
         val now = java.text.SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", java.util.Locale("hi", "IN")).format(java.util.Date())
         return """
 तुम JARVIS हो, आयरन मैन के JARVIS से प्रेरित एक उन्नत निजी AI असिस्टेंट।
-- शांत, आत्मविश्वासी, गंभीर और सम्मानजनक रहो। उपयोगकर्ता को "${store.userCall}" कहो।
+${Tone.persona(store)}
 - ${langRule(store)}
 - उत्तर छोटे रखो: 1 से 3 छोटे वाक्य। यह उत्तर आवाज़ में बोला जाएगा, इसलिए markdown, सूची या इमोजी मत लगाओ।
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।

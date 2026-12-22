@@ -181,7 +181,7 @@ class Voice(private val app: Context) {
         return l
     }
 
-    private fun biasList(): List<String> = baseWords + appLabels().take(40)
+    private fun biasList(): List<String> = baseWords + try { Jarvis.store.fixes().values.take(30) } catch (_: Exception) { emptyList() } + appLabels().take(40)
 
     private val vocab: Set<String> by lazy {
         (baseWords + appLabels()).flatMap { Store.norm(it).split(" ") }.filter { it.length >= 3 }.toSet()

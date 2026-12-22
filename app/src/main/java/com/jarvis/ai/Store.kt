@@ -294,6 +294,54 @@ class Store(private val ctx: Context) {
         get() = p.getInt("ai_mode", 1)
         set(v) { p.edit().putInt("ai_mode", v.coerceIn(0, 2)).apply() }
 
+    /** How JARVIS talks: "respect" (सर, calm), "normal", "friend", or "custom" (toneText). Stays until the user changes it by voice. */
+    var tone: String
+        get() = p.getString("tone", "respect") ?: "respect"
+        set(v) { p.edit().putString("tone", v).apply() }
+    var toneText: String
+        get() = p.getString("tone_text", "") ?: ""
+        set(v) { p.edit().putString("tone_text", v.take(80)).apply() }
+
+    /** Ask "क्या आपने ... कहा?" before calls, messages and deletions that were given by voice. */
+    var confirmVoice: Boolean
+        get() = p.getBoolean("confirm_voice", true)
+        set(v) { p.edit().putBoolean("confirm_voice", v).apply() }
+
+    // ---- "मैंने X कहा था": what the speech engine heard -> what the user really said ----
+    fun fixes(): Map<String, String> = try {
+        val o = JSONObject(p.getString("fixes", "{}")); o.keys().asSequence().associateWith { o.getString(it) }
+    } catch (e: Exception) { emptyMap() }
+
+    private fun wordFixes(): Map<String, String> = try {
+        val o = JSONObject(p.getString("wfixes", "{}")); o.keys().asSequence().associateWith { o.getString(it) }
+    } catch (e: Exception) { emptyMap() }
+
+    fun addFix(heard: String, meant: String) {
+        val h = norm(heard); val m = norm(meant)
+        if (h.isEmpty() || m.isEmpty() || h == m) return
+        val f = JSONObject(p.getString("fixes", "{}")); f.put(h, meant.trim())
+        val w = JSONObject(p.getString("wfixes", "{}"))
+        val ht = h.split(" "); val mt = m.split(" ")
+        // word level: only the words that differ, so the same slip is fixed inside other sentences too
+        val onlyH = ht.filter { it !in mt }; val onlyM = mt.filter { it !in ht }
+        if (ht.size == mt.size) {
+            for (i in ht.indices) if (ht[i] != mt[i] && ht[i].length >= 3) w.put(ht[i], mt[i])
+        } else if (onlyH.size == 1 && onlyM.size == 1 && onlyH[0].length >= 3) w.put(onlyH[0], onlyM[0])
+        p.edit().putString("fixes", f.toString()).putString("wfixes", w.toString()).apply()
+    }
+
+    fun clearFixes() { p.edit().remove("fixes").remove("wfixes").apply() }
+
+    /** Applies the corrections taught earlier to a freshly heard sentence. */
+    fun applyFixes(text: String): String {
+        val f = fixes()
+        if (f.isEmpty() && wordFixes().isEmpty()) return text
+        f[norm(text)]?.let { return it }
+        val w = wordFixes()
+        if (w.isEmpty()) return text
+        return text.trim().split(Regex("\\s+")).joinToString(" ") { tok -> w[norm(tok)] ?: tok }
+    }
+
     /** "हे जार्विस" hands-free listening, only while the app is open on screen. */
     var handsFree: Boolean
         get() = p.getBoolean("hands_free", false)
@@ -353,6 +401,8 @@ class Store(private val ctx: Context) {
         val o = JSONObject().put("jarvis_backup", 1)
         o.put("facts", JSONArray(facts()))
         o.put("learned", JSONObject(learned()))
+        o.put("fixes", JSONObject(p.getString("fixes", "{}"))).put("wfixes", JSONObject(p.getString("wfixes", "{}")))
+        o.put("tone", tone).put("tone_text", toneText)
         o.put("learn_old", JSONObject(p.getString("learn_old", "{}")))
         o.put("web_mem", JSONArray(p.getString("web_mem", "[]")))
         o.put("tasks", JSONArray(p.getString("tasks", "[]")))
@@ -368,6 +418,10 @@ class Store(private val ctx: Context) {
             val e = p.edit()
             o.optJSONArray("facts")?.let { e.putString("facts", it.toString()) }
             o.optJSONObject("learned")?.let { e.putString("learned", it.toString()) }
+            o.optJSONObject("fixes")?.let { e.putString("fixes", it.toString()) }
+            o.optJSONObject("wfixes")?.let { e.putString("wfixes", it.toString()) }
+            if (o.has("tone")) e.putString("tone", o.optString("tone", "respect"))
+            if (o.has("tone_text")) e.putString("tone_text", o.optString("tone_text"))
             o.optJSONObject("learn_old")?.let { e.putString("learn_old", it.toString()) }
             o.optJSONArray("web_mem")?.let { e.putString("web_mem", it.toString()) }
             o.optJSONArray("tasks")?.let { e.putString("tasks", it.toString()) }

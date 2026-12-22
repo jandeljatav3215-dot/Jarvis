@@ -205,7 +205,7 @@ fun JarvisScreen() {
                     val img = pendingImage
                     if (t.isBlank()) Jarvis.status.value = Voice.errorText(7)
                     else if (img != null) { pendingImage = null; Jarvis.submitImage(img, t) }
-                    else Jarvis.submit(t)
+                    else Jarvis.submit(t, viaVoice = true)
                 },
                 onError = { c -> HandsFree.manualEnd(); Jarvis.status.value = Voice.errorText(c) }
             )
@@ -224,7 +224,7 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v22"
+        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v23"
     }
 
     if (showLive) { LiveScreen { showLive = false } } else if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
@@ -254,18 +254,6 @@ fun JarvisScreen() {
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Box(
-                Modifier.clip(RoundedCornerShape(50))
-                    .background(if (webOn) Cyan.copy(alpha = 0.18f) else Panel)
-                    .border(1.dp, if (webOn) Cyan else Color.Gray, RoundedCornerShape(50))
-                    .clickable {
-                        webOn = !webOn
-                        Jarvis.store.webSearch = webOn
-                        Jarvis.status.value = if (webOn) "वेब चालू: अनजाने सवाल पहले इंटरनेट पर खोजे जाएँगे (API खर्च नहीं)" else "वेब सर्च बंद"
-                    }
-            ) {
-                Text("वेब", color = if (webOn) CyanSoft else Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-            }
             IconButton(modifier = Modifier.size(34.dp), onClick = {
                 if (speaking) Jarvis.voice.stopSpeaking()
                 else msgs.lastOrNull { it.role == "assistant" }?.let { Jarvis.voice.speak(it.text) }
@@ -333,13 +321,6 @@ fun JarvisScreen() {
             }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { ImageIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("गैलरी", fontSize = 12.sp) }
             FilledTonalButton(onClick = { showEditor = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                 EditIcon(Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text("एडिटर", fontSize = 12.sp)
-            }
-            FilledTonalButton(
-                onClick = { if (handsFree) HandsFree.disable() else withMic { HandsFree.enable() } },
-                colors = if (handsFree) ButtonDefaults.filledTonalButtonColors(containerColor = Cyan.copy(alpha = 0.35f)) else ButtonDefaults.filledTonalButtonColors(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                MicIcon(if (handsFree) CyanSoft else Cyan, 18.dp); Spacer(Modifier.width(6.dp)); Text(if (handsFree) "हे जार्विस ✓" else "हे जार्विस", fontSize = 12.sp, maxLines = 1)
             }
         }
         Spacer(Modifier.height(4.dp))

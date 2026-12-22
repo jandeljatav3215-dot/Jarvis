@@ -68,9 +68,49 @@ object Jarvis {
         add(Msg("assistant", GREETING))
     }
 
-    fun submit(text: String, fromBackground: Boolean = false, showUser: Boolean = true, onDone: () -> Unit = {}) {
+    // ---- "क्या आपने ... कहा?" safety question for risky voice commands, and learning from "नहीं" ----
+    private var pendingConfirm: String? = null
+    private var awaitFix: String? = null
+    private val riskyRe = Regex("कॉल|call|फोन लगा|फ़ोन लगा|फोन कर|फ़ोन कर|बात करा|मैसेज|संदेश|message|sms|एसएमएस|व्हाट्सएप|व्हाट्सऐप|whatsapp|ईमेल|email|भेजो|डिलीट|delete|हटाओ|मिटाओ|रीसेट|reset", RegexOption.IGNORE_CASE)
+    private val yesW = setOf("हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "ठीक है", "सही", "सही है", "yes", "yeah", "ok", "ओके", "कर दो", "करो", "बिल्कुल", "बिलकुल")
+    private val noW = setOf("नहीं", "नही", "ना", "no", "गलत", "ग़लत", "नहीं नहीं", "नही नही")
+
+    private fun say(text: String, fromBackground: Boolean, onDone: () -> Unit) {
+        val out = Tone.apply(text)
+        add(Msg("assistant", out))
+        busy.value = false
+        voice.speak(out, onDone)
+    }
+
+    fun submit(text: String, fromBackground: Boolean = false, showUser: Boolean = true, onDone: () -> Unit = {}, viaVoice: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) { onDone(); return }
+        var skipConfirm = false
+
+        pendingConfirm?.let { pc ->
+            pendingConfirm = null
+            val nn = Store.norm(t)
+            add(Msg("user", t))
+            when {
+                nn in yesW.map { Store.norm(it) } -> { submit(pc, fromBackground, showUser = false, onDone = onDone, viaVoice = false); return }
+                nn in noW.map { Store.norm(it) } -> {
+                    awaitFix = pc
+                    say("ठीक है सर, फिर से बोलिए। इस बार जो कहेंगे उससे मैं सुनना सीख लूँगा।", fromBackground, onDone); return
+                }
+                else -> { awaitFix = pc } // the user simply said it again, differently: learn from that
+            }
+        }
+        awaitFix?.let { heard ->
+            awaitFix = null
+            skipConfirm = true
+            if (Store.norm(t) != Store.norm(heard) && t.length < 90) store.addFix(heard, t)
+        }
+        if (viaVoice && !skipConfirm && store.confirmVoice && riskyRe.containsMatchIn(t) && Store.norm(t).split(" ").size <= 14) {
+            pendingConfirm = t
+            if (showUser) add(Msg("user", t))
+            say("सर, क्या आपने कहा: \"$t\"? हाँ या नहीं बोलिए।", fromBackground, onDone)
+            return
+        }
         val history = messages.value
         if (showUser) {
             add(Msg("user", t))
@@ -87,6 +127,7 @@ object Jarvis {
             var out = reply.text
             if (reply.perms != null) { permRetry = t; permRequest.value = reply.perms }
             reply.launch?.let { out = launch(it, reply, fromBackground) }
+            out = Tone.apply(out)
             add(Msg("assistant", out))
             busy.value = false
             if (store.autoSpeak || fromBackground || reply.forceSpeak) voice.speak(out, onDone) else onDone()
