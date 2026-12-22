@@ -101,6 +101,9 @@ fun JarvisScreen() {
     var showStudy by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showLive by remember { mutableStateOf(false) }
+    var showFace by remember { mutableStateOf(false) }
+    val openFace by Jarvis.openFace.collectAsState()
+    LaunchedEffect(openFace) { if (openFace) { showFace = true; Jarvis.openFace.value = false } }
     val openEditor by Jarvis.openEditor.collectAsState()
     LaunchedEffect(openEditor) { if (openEditor) { showEditor = true; Jarvis.openEditor.value = false } }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -224,10 +227,10 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v25"
+        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v26"
     }
 
-    if (showLive) { LiveScreen { showLive = false } } else if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
+    if (showFace) { FaceScreen { showFace = false } } else if (showLive) { LiveScreen { showLive = false } } else if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

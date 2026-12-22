@@ -12,8 +12,8 @@ android {
         applicationId = "com.jarvis.ai"
         minSdk = 24
         targetSdk = 35
-        versionCode = 25
-        versionName = "25.0"
+        versionCode = 26
+        versionName = "26.0"
     }
 
     signingConfigs {
@@ -38,6 +38,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // the face model is memory-mapped straight from the APK, so it must stay uncompressed
+    androidResources { noCompress += "tflite" }
 }
 
 dependencies {
@@ -50,4 +52,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // on-device face detection (model bundled, no internet) and face embedding
+    implementation("com.google.mlkit:face-detection:16.1.5")
+    implementation("org.tensorflow:tensorflow-lite:2.11.0")
 }

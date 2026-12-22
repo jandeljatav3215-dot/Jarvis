@@ -24,6 +24,7 @@ object Jarvis {
     val messages = MutableStateFlow<List<Msg>>(emptyList())
     val busy = MutableStateFlow(false)
     val openEditor = MutableStateFlow(false)
+    val openFace = MutableStateFlow(false)
     val status = MutableStateFlow("")
     val autoListen = MutableStateFlow(false)
     val permRequest = MutableStateFlow<Array<String>?>(null)
@@ -153,6 +154,11 @@ object Jarvis {
                 val gem = store.provider == "gemini"
                 val key = if (gem) store.geminiKey else store.apiKey
                 when {
+                    FaceId.isFaceQuestion(q) -> try {
+                        FaceId.checkUri(app, uri)
+                    } catch (e: Throwable) {
+                        "क्षमा करें सर, चेहरा-जाँच में त्रुटि हुई।"
+                    }
                     key.isBlank() -> "सर, चित्र समझने के लिए AI Key चाहिए। सेटिंग्स में जोड़िए।"
                     !voice.online() -> "सर, चित्र समझने के लिए इंटरनेट चाहिए।"
                     else -> {

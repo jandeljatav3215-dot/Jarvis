@@ -64,6 +64,11 @@ class Store(private val ctx: Context) {
         get() = getKey("pico_key")
         set(v) = putKey("pico_key", v)
 
+    /** Face fingerprints (numbers only). Kept in encrypted storage and never included in backups or exports. */
+    var faceData: String
+        get() = getKey("face_data")
+        set(v) = putKey("face_data", v)
+
     fun tasks(): List<Task> = try {
         val a = JSONArray(p.getString("tasks", "[]"))
         (0 until a.length()).map { val o = a.getJSONObject(it); Task(o.getString("t"), o.optBoolean("d"), o.optLong("ts")) }
@@ -139,6 +144,7 @@ class Store(private val ctx: Context) {
     }
 
     fun wipeAll() {
+        try { java.io.File(ctx.filesDir, "faces").deleteRecursively() } catch (_: Exception) {}
         p.edit().clear().apply()
         try { secure?.edit()?.clear()?.apply() } catch (_: Exception) {}
     }

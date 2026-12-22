@@ -69,6 +69,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     Item("मेमोरी", "जो JARVIS ने याद रखा या सीखा") { page = "memory" }
                     Item("आवाज़", "बोलने की गति, गहराई, अपने-आप बोलना") { page = "voice" }
                     Item("सामान्य", "AI चुनाव, API Key, भाषा") { page = "general" }
+                    Item("चेहरा पहचान", "अपना चेहरा जोड़ें, फ़ोटो में खुद को पहचानें") { Jarvis.openFace.value = true }
                     Item("उपयोग", "आपके संदेशों की गिनती") { page = "usage" }
                     Item("डेटा और सुरक्षा", "हिस्ट्री/मेमोरी साफ़ करें") { page = "data" }
                 }
@@ -174,7 +175,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     Note("यह सिर्फ़ इस ऐप की गिनती है। API की असली सीमा आपके AI खाते (जैसे Google AI Studio) में दिखेगी।")
                 }
                 "data" -> {
-                    Note("आपका सारा डेटा सिर्फ़ इसी फ़ोन में रहता है। सिर्फ़ आपके सवाल चुनी हुई AI सेवा को भेजे जाते हैं।")
+                    Note("आपका सारा डेटा सिर्फ़ इसी फ़ोन में रहता है। चेहरे के नमूने कभी बैकअप या इंटरनेट पर नहीं जाते। सिर्फ़ आपके सवाल चुनी हुई AI सेवा को भेजे जाते हैं।")
                     OutlinedButton(onClick = { Jarvis.clearHistory(); msg = "चैट हिस्ट्री साफ़ हुई" }) { Text("चैट हिस्ट्री साफ़ करें") }
                     OutlinedButton(onClick = { s.clearMemory(); tick++; msg = "मेमोरी साफ़ हुई" }) { Text("मेमोरी साफ़ करें") }
                     OutlinedButton(onClick = { confirmWipe = true }) { Text("सारा डेटा और Keys मिटाएँ") }
@@ -189,7 +190,7 @@ fun SettingsScreen(onClose: () -> Unit) {
             title = { Text("सारा डेटा मिटाएँ?") },
             text = { Text("हिस्ट्री, मेमोरी, सेटिंग्स और API Keys सब मिट जाएँगी।") },
             confirmButton = {
-                TextButton(onClick = { s.wipeAll(); Jarvis.clearHistory(); confirmWipe = false; msg = "सब मिटा दिया गया" }) { Text("मिटाएँ") }
+                TextButton(onClick = { try { FaceId.clearAll(Jarvis.app) } catch (_: Throwable) {}; s.wipeAll(); Jarvis.clearHistory(); confirmWipe = false; msg = "सब मिटा दिया गया" }) { Text("मिटाएँ") }
             },
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("रद्द") } }
         )

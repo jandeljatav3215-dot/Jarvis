@@ -65,6 +65,7 @@ object Assistant {
 
         Tone.command(original, n, words)?.let { return it }
         fixCmd(ctx, original, n, words, history)?.let { return it }
+        FaceId.command(ctx, words)?.let { return it }
 
         // ---- teaching & memory (uses the exact words the user typed) ----
         (teachRe1.find(original) ?: teachRe2.find(original))?.let {
