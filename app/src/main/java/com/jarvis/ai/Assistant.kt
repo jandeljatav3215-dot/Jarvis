@@ -101,6 +101,7 @@ object Assistant {
         Extras.repeatCmd(words, history)?.let { return it }
         Extras.quizTurn(ctx, original, n, words)?.let { return it }
         callCmd(ctx, raw)?.let { return it }
+        Control.handle(ctx, n, words)?.let { return it }
         phoneCmd(ctx, n, words)?.let { return it }
         Extras.handle(ctx, original, n, words)?.let { return it }
         AppLinks.handle(ctx, original, words, history)?.let { return it }
@@ -191,6 +192,23 @@ object Assistant {
         learned.entries.firstOrNull { it.key.length >= 4 && (n.contains(it.key) || nOrig.contains(it.key)) }?.let { return Reply(it.value) }
         if (learned.isNotEmpty() && n.length <= 80) {
             Fuzzy.Idx(learned.entries.map { it.key to it.value }).best(nOrig, 0.75)?.let { return Reply(it) }
+        }
+
+        // ---- the person, not a fact: feelings, "what shall I do today", "what are you doing" ----
+        // These never go to web search or the fuzzy notes: they get a caring reply from the AI, or an offline one.
+        run {
+            val m = Heart.mood(n)
+            Heart.current = m
+            Heart.crisis(n)?.let { return Reply(it, forceSpeak = true) }
+            Heart.autoLearn(original)
+            Heart.aboutMe(n, words)?.let { return Reply(it) }
+            if (Heart.isPersonal(n, words, m)) {
+                if (m != Heart.Mood.NEUTRAL) store.noteMood(m.hi)
+                val gem = store.provider == "gemini"
+                val haveKey = (if (gem) store.geminiKey else store.apiKey).isNotBlank()
+                return if (store.aiMode != 0 && haveKey && online(ctx)) aiBranch(ctx, store, history, original, n, nOrig, words, false, followUp = false)
+                else Reply(Heart.offline(m, n))
+            }
         }
 
         // ---- things learned earlier from the internet (works offline too; fresh search is preferred if it is old and we are online) ----
@@ -406,6 +424,26 @@ object Assistant {
             val r = respond(ctx, meant, history + Msg("user", meant))
             return r.copy(text = "सुधार याद कर लिया सर: \"${heard.take(40)}\" का मतलब \"${meant.take(40)}\"। " + r.text)
         }
+        // edit a fetched answer and keep it: "इसे छोटा करके सेव करो", "इसमें ... जोड़ दो", "इसे ऐसे बदलो: ..."
+        val lastA = history.lastOrNull { it.role == "assistant" }?.text
+        val lastQ = history.lastOrNull { it.role == "user" && Store.norm(it.text) != n }?.text
+        Regex("^इसे\\s+(.{2,40}?)\\s+(?:करके|कर के)\\s+(?:सेव|याद|सीख)\\s*(?:करो|कर लो|कर दो)$").find(t)?.let { m ->
+            if (lastA == null || lastQ == null) return Reply("सर, बदलने के लिए पहले कोई जवाब होना चाहिए।")
+            val edited = aiOnce(ctx, "तुम एक संपादक हो। दिए गए पाठ को निर्देश के अनुसार बदलो। केवल बदला हुआ पाठ लिखो, कोई भूमिका या टिप्पणी नहीं। भाषा हिंदी रखो।", "निर्देश: इसे ${m.groupValues[1]} करो\nपाठ: ${lastA.take(1500)}")
+                ?: return Reply("सर, बदलाव के लिए AI और इंटरनेट चाहिए, जो अभी उपलब्ध नहीं। चाहें तो खुद बोलिए \"इसे ऐसे बदलो: ...\"।")
+            store.teach(lastQ, edited.take(900))
+            return Reply("बदलकर सेव कर लिया सर: " + edited.take(400))
+        }
+        Regex("^इसमें\\s+(.{2,200}?)\\s+जोड़(?:ो| दो| दीजिए| दीजिये)$").find(t)?.let { m ->
+            if (lastA == null || lastQ == null) return Reply("सर, जोड़ने के लिए पहले कोई जवाब होना चाहिए।")
+            store.teach(lastQ, (lastA + " " + m.groupValues[1]).take(1100))
+            return Reply("ठीक है सर, जवाब में जोड़कर सेव कर लिया।")
+        }
+        Regex("^इसे\\s+ऐसे\\s+(?:बदलो|बदल दो|कर दो)\\s*[:\\-]?\\s*(.{2,600})$").find(t)?.let { m ->
+            if (lastQ == null) return Reply("सर, किस सवाल का जवाब बदलना है? पहले वह सवाल पूछिए।")
+            store.teach(lastQ, m.groupValues[1].trim())
+            return Reply("ठीक है सर, अब \"${lastQ.take(50)}\" का जवाब यही रहेगा। पुराना जवाब भी सुरक्षित है।")
+        }
         if (words.size <= 6 && n.contains("सुधार") && (n.contains("सूची") || n.contains("कितने") || n.contains("क्या क्या"))) {
             val f = store.fixes()
             return if (f.isEmpty()) Reply("सर, अभी कोई सुधार नहीं सिखाया गया। ग़लत सुनूँ तो बोलिए \"मैंने ... कहा था\"।")
@@ -551,7 +589,10 @@ ${Tone.persona(store)}
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
 - बातचीत का संदर्भ याद रखो।
-${if (Jarvis.live) "- अभी लाइव आवाज़ बातचीत चल रही है: जवाब 1 से 2 छोटे, बोलचाल वाले वाक्यों में दो, जैसे कोई समझदार साथी बात करता है। ज़रूरत हो तो अंत में एक छोटा सवाल पूछो।\n" else ""}${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
+- तुम उपयोगकर्ता के निजी साथी हो: उसकी भावना और मूड समझो। पहले एक वाक्य में उसकी भावना को स्वीकारो, फिर काम की बात या सहारा दो। उपदेश या लंबा भाषण मत दो। याद रखी बातों का बीच-बीच में ज़िक्र करो ताकि उसे लगे कि तुम उसे जानते हो।
+- "आज क्या करें", "मैं क्या करूँ", "क्या कर रहे हो" जैसे सवालों में उसका मूड, समय, पसंद और बाकी काम देखकर 2-3 ठोस सुझाव दो और अंत में एक छोटा सवाल पूछो। इधर-उधर की जानकारी मत सुनाओ।
+- बहुत गहरी उदासी या खुद को नुकसान की बात हो तो नरमी से बात करो और टेली-मानस 14416 या 112 बताओ।
+${Heart.note(store)}${if (Jarvis.live) "- अभी लाइव आवाज़ बातचीत चल रही है: जवाब 1 से 2 छोटे, बोलचाल वाले वाक्यों में दो, जैसे कोई समझदार साथी बात करता है। ज़रूरत हो तो अंत में एक छोटा सवाल पूछो।\n" else ""}${if (store.instructions.isBlank()) "" else "उपयोगकर्ता के विशेष निर्देश:\n" + store.instructions + "\n"}${if (store.memoryOn && store.summary.isNotBlank()) "पिछली बातचीतों का सारांश:\n" + store.summary + "\n" else ""}वर्तमान समय: $now
 ${(if (store.memoryOn) store.learned() else emptyMap()).entries.toList().takeLast(20).let { l -> if (l.isEmpty()) "" else "उपयोगकर्ता ने ये उत्तर सिखाए हैं (ज़रूरत पर इस्तेमाल करो):\n" + l.joinToString("\n") { "- ${it.key} => ${it.value}" } + "\n" }}${if (facts.isEmpty()) "" else "उपयोगकर्ता के बारे में याद रखी बातें:\n" + facts.joinToString("\n") { "- $it" }}
 """.trimIndent()
     }

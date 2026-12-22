@@ -280,7 +280,7 @@ class Store(private val ctx: Context) {
     }
 
     fun addFact(f: String) {
-        val list = (facts() + f.trim()).distinct().takeLast(50)
+        val list = (facts() + f.trim()).distinct().takeLast(80)
         p.edit().putString("facts", JSONArray(list).toString()).apply()
     }
 
@@ -342,6 +342,24 @@ class Store(private val ctx: Context) {
         return text.trim().split(Regex("\\s+")).joinToString(" ") { tok -> w[norm(tok)] ?: tok }
     }
 
+    // ---- mood timeline (what the user felt, from their own words) ----
+    fun noteMood(m: String) {
+        val a = try { JSONArray(p.getString("moods", "[]")) } catch (e: Exception) { JSONArray() }
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("m", m))
+        val keep = JSONArray()
+        for (i in maxOf(0, a.length() - 80) until a.length()) keep.put(a.get(i))
+        p.edit().putString("moods", keep.toString()).apply()
+    }
+
+    /** Mood name -> how many times in the last [days] days. */
+    fun recentMoods(days: Int = 7): Map<String, Int> = try {
+        val a = JSONArray(p.getString("moods", "[]"))
+        val from = System.currentTimeMillis() - days * 86_400_000L
+        val out = LinkedHashMap<String, Int>()
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.getLong("t") >= from) out.merge(o.getString("m"), 1, Int::plus) }
+        out
+    } catch (e: Exception) { emptyMap() }
+
     /** "हे जार्विस" hands-free listening, only while the app is open on screen. */
     var handsFree: Boolean
         get() = p.getBoolean("hands_free", false)
@@ -349,8 +367,8 @@ class Store(private val ctx: Context) {
 
     /** When on, Gemini answers use live Google Search (if the key allows it). */
     var webSearch: Boolean
-        get() = p.getBoolean("web_on", false)
-        set(v) { p.edit().putBoolean("web_on", v).apply() }
+        get() = p.getBoolean("web_on2", false)
+        set(v) { p.edit().putBoolean("web_on2", v).apply() }
 
     var city: String
         get() = p.getString("city", "") ?: ""
@@ -403,6 +421,7 @@ class Store(private val ctx: Context) {
         o.put("learned", JSONObject(learned()))
         o.put("fixes", JSONObject(p.getString("fixes", "{}"))).put("wfixes", JSONObject(p.getString("wfixes", "{}")))
         o.put("tone", tone).put("tone_text", toneText)
+        o.put("moods", JSONArray(p.getString("moods", "[]")))
         o.put("learn_old", JSONObject(p.getString("learn_old", "{}")))
         o.put("web_mem", JSONArray(p.getString("web_mem", "[]")))
         o.put("tasks", JSONArray(p.getString("tasks", "[]")))
@@ -421,6 +440,7 @@ class Store(private val ctx: Context) {
             o.optJSONObject("fixes")?.let { e.putString("fixes", it.toString()) }
             o.optJSONObject("wfixes")?.let { e.putString("wfixes", it.toString()) }
             if (o.has("tone")) e.putString("tone", o.optString("tone", "respect"))
+            o.optJSONArray("moods")?.let { e.putString("moods", it.toString()) }
             if (o.has("tone_text")) e.putString("tone_text", o.optString("tone_text"))
             o.optJSONObject("learn_old")?.let { e.putString("learn_old", it.toString()) }
             o.optJSONArray("web_mem")?.let { e.putString("web_mem", it.toString()) }
