@@ -45,12 +45,17 @@ object Heart {
     private val factual = setOf("कौन", "कब", "कहाँ", "कहां", "कितना", "कितने", "कितनी", "किसने", "किसका", "किसकी", "राजधानी", "कैसे बनता", "क्यों होता", "कितनी दूर", "कीमत", "भाव")
 
     /** True for chat about the person themself (feelings, "what shall I do today"), not for facts. These never go to web search or the fuzzy notes. */
+    fun isAdvice(n: String): Boolean = adviceKeys.any { n.contains(it) }
+
+    private val requestVerbs = setOf("बताओ", "बताइए", "बता", "समझाओ", "समझाइए", "सुनाओ", "लिखो", "दिखाओ", "सिखाओ", "पढ़ाओ", "हल", "खोलो", "चलाओ", "करो", "दो", "लगाओ")
+
     fun isPersonal(n: String, words: List<String>, m: Mood): Boolean {
         if (words.size > 24) return false
         if (m != Mood.NEUTRAL) return true
-        if (adviceKeys.any { n.contains(it) }) return true
+        if (isAdvice(n)) return true
         val self = words.any { it in first } || words.any { it in second }
-        return self && words.size <= 10 && words.none { it in factual } && !n.contains("क्या है") && !n.contains("क्या होता")
+        // "मुझे न्यूटन का नियम बताओ" is a request for facts, not chat about the person
+        return self && words.size <= 10 && words.none { it in factual } && words.none { it in requestVerbs } && !n.contains("क्या है") && !n.contains("क्या होता")
     }
 
     private fun pendingTasks(): List<String> = try { Jarvis.store.tasks().filter { !it.done }.map { it.text } } catch (e: Exception) { emptyList() }
@@ -118,13 +123,14 @@ object Heart {
         Regex("^मेरी\\s+(?:परीक्षा|एग्ज़ाम|exam)\\s+(.{2,25}?)\\s+(?:को|से)\\s+(?:है|शुरू\\s+होगी)$", RegexOption.IGNORE_CASE) to { m -> "उपयोगकर्ता की परीक्षा ${m.groupValues[1]} को है" }
     )
 
-    fun autoLearn(original: String) {
+    /** Returns the fact it just remembered, or null. */
+    fun autoLearn(original: String): String? {
         val t = original.trim().trimEnd('।', '.', '!').replace(Regex("\\s+"), " ")
-        if (t.length > 90 || noise.containsMatchIn(t)) return
+        if (t.length > 90 || noise.containsMatchIn(t)) return null
         for ((re, make) in rules) {
             val m = re.find(t) ?: continue
-            try { make(m)?.let { Jarvis.store.addFact(it) } } catch (e: Exception) { }
-            return
+            return try { make(m)?.also { Jarvis.store.addFact(it) } } catch (e: Exception) { null }
         }
+        return null
     }
 }

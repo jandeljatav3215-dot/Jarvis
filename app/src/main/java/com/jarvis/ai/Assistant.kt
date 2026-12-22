@@ -200,14 +200,16 @@ object Assistant {
             val m = Heart.mood(n)
             Heart.current = m
             Heart.crisis(n)?.let { return Reply(it, forceSpeak = true) }
-            Heart.autoLearn(original)
+            val learned = Heart.autoLearn(original)
             Heart.aboutMe(n, words)?.let { return Reply(it) }
             if (Heart.isPersonal(n, words, m)) {
                 if (m != Heart.Mood.NEUTRAL) store.noteMood(m.hi)
                 val gem = store.provider == "gemini"
                 val haveKey = (if (gem) store.geminiKey else store.apiKey).isNotBlank()
-                return if (store.aiMode != 0 && haveKey && online(ctx)) aiBranch(ctx, store, history, original, n, nOrig, words, false, followUp = false)
-                else Reply(Heart.offline(m, n))
+                if (store.aiMode != 0 && haveKey && online(ctx)) return aiBranch(ctx, store, history, original, n, nOrig, words, false, followUp = false)
+                if (learned != null) return Reply("ठीक है सर, याद रख लिया: " + learned.removePrefix("उपयोगकर्ता "))
+                // offline: answer only when it is clearly about feelings or "what should I do"; otherwise let the normal notes try
+                if (m != Heart.Mood.NEUTRAL || Heart.isAdvice(n)) return Reply(Heart.offline(m, n))
             }
         }
 
@@ -410,7 +412,8 @@ object Assistant {
 
     // ---------------- "मैंने X कहा था": learning how the user really speaks ----------------
     private val saidRe1 = Regex("^(?:नहीं[,।\\s]*)?(?:मैंने|मैने)\\s+(.{2,80}?)\\s+(?:कहा|बोला)(?:\\s+था)?$")
-    private val saidRe2 = Regex("^(?:नहीं[,।\\s]*)?(?:मेरा\\s+मतलब|मतलब)\\s+(.{2,80}?)(?:\\s+(?:था|है))?$")
+    private val saidRe2 = Regex("^(?:नहीं[,।\\s]*)?मेरा\\s+मतलब\\s+(.{2,80}?)(?:\\s+(?:था|है))?$")
+    private val notAFix = setOf("तुमसे", "आपसे", "तुझसे", "उससे", "उसे", "पहले", "कल", "यह", "ये", "वो", "वह", "सब", "कुछ", "क्या", "कब", "कभी", "तुम्हें", "आपको", "बहुत")
 
     private suspend fun fixCmd(ctx: Context, original: String, n: String, words: List<String>, history: List<Msg>): Reply? {
         val store = Jarvis.store
@@ -418,6 +421,7 @@ object Assistant {
         val m = saidRe1.find(t) ?: saidRe2.find(t)
         if (m != null) {
             val meant = m.groupValues[1].trim()
+            if (meant in notAFix || Regex("क्या|कौन|कैसे|क्यों|कहाँ").containsMatchIn(meant)) return null
             val heard = history.lastOrNull { it.role == "user" && Store.norm(it.text) != n }?.text
             if (heard == null) return Reply("सर, किस बात का सुधार करना है? पहले वह बात बोलिए जो मैंने ग़लत सुनी।")
             store.addFix(heard, meant)
