@@ -224,7 +224,7 @@ fun JarvisScreen() {
     }
     val stateText = when (state) {
         1 -> "सुन रहा हूँ…"; 2 -> "सोच रहा हूँ…"; 3 -> "बोल रहा हूँ…"
-        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v24"
+        else -> if (status.isNotEmpty()) status else if (handsFree) "हैंड्स-फ़्री: \"हे जार्विस\" बोलिए" else "तैयार · v25"
     }
 
     if (showLive) { LiveScreen { showLive = false } } else if (showSettings) { SettingsScreen { showSettings = false } } else if (showStudy) { StudyScreen { showStudy = false } } else if (showEditor) { EditorScreen(pendingImage) { showEditor = false } } else Column(

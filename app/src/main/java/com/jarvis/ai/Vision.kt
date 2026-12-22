@@ -88,7 +88,8 @@ object Vision {
         }
     )
 
-    suspend fun ask(st: Store, system: String, prompt: String, b64: String): String = withContext(Dispatchers.IO) {
+    suspend fun ask(st: Store, system: String, prompt0: String, b64: String): String = withContext(Dispatchers.IO) {
+        val prompt = prompt0 + Assistant.langSuffix(st, prompt0)
         val gem = st.provider == "gemini"
         val key = if (gem) st.geminiKey else st.apiKey
         val url: String

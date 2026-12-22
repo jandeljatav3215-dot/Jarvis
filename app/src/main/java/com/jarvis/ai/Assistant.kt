@@ -398,16 +398,44 @@ object Assistant {
         else Reply("सर, फ़ोन की अनुमति नहीं है, इसलिए ${c.name} का नंबर डायलर में खोल रहा हूँ। हरा बटन आपको दबाना होगा।", Intent(Intent.ACTION_DIAL, uri), "डायलर")
     }
 
-    private suspend fun askAi(gem: Boolean, key: String, store: Store, h: List<Msg>): String {
-        suspend fun once() = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), h)
-        else ClaudeClient.chat(key, store.model, systemPrompt(store), h)
-        return try {
+    /** A short reminder placed after the question so the AI answers in the chosen language (models drift into English otherwise). */
+    internal fun langSuffix(st: Store, text: String): String {
+        val low = text.lowercase()
+        if (listOf("english", "अंग्रेज़ी", "अंग्रेजी", "अनुवाद", "translate", "translation").any { low.contains(it) }) return ""
+        return when (st.lang) {
+            "hi" -> "\n\n[निर्देश: उत्तर केवल सरल हिंदी (देवनागरी लिपि) में दो। अंग्रेज़ी में नहीं।]"
+            "hinglish" -> "\n\n[Instruction: reply in Hinglish (Hindi in Roman letters).]"
+            else -> ""
+        }
+    }
+
+    private fun latinShare(s: String): Double {
+        val letters = s.filter { it.isLetter() }
+        if (letters.length < 25) return 0.0
+        return letters.count { it.code < 0x250 }.toDouble() / letters.length
+    }
+
+    private suspend fun askAi(gem: Boolean, key: String, store: Store, h0: List<Msg>): String {
+        val sfx = if (h0.isNotEmpty()) langSuffix(store, h0.last().text) else ""
+        val h = if (sfx.isEmpty()) h0 else h0.dropLast(1) + Msg("user", h0.last().text + sfx)
+        suspend fun call(list: List<Msg>) = if (gem) GeminiClient.chat(key, store.geminiModel, systemPrompt(store), list)
+        else ClaudeClient.chat(key, store.model, systemPrompt(store), list)
+        suspend fun once() = call(h)
+        val first = try {
             once()
         } catch (e: ClaudeException) {
             if (e.userMessage.contains("टाइम-आउट") || e.userMessage.contains("व्यस्त")) {
                 kotlinx.coroutines.delay(1500); once()
             } else throw e
         }
+        // still English although Hindi was asked for: one more call asking only for the Hindi rewrite
+        if (sfx.contains("हिंदी") && latinShare(first) > 0.6) {
+            try {
+                val again = call(h + Msg("assistant", first) + Msg("user", "इसी उत्तर को सरल हिंदी (देवनागरी) में दोबारा लिखो। केवल हिंदी उत्तर दो।"))
+                if (latinShare(again) < 0.4) return again
+            } catch (e: ClaudeException) { }
+        }
+        return first
     }
 
     // ---------------- "मैंने X कहा था": learning how the user really speaks ----------------
@@ -588,7 +616,7 @@ object Assistant {
         return """
 तुम JARVIS हो, आयरन मैन के JARVIS से प्रेरित एक उन्नत निजी AI असिस्टेंट।
 ${Tone.persona(store)}
-- ${langRule(store)}
+- सबसे ज़रूरी नियम, भाषा: ${langRule(store)}
 - उत्तर छोटे रखो: 1 से 3 छोटे वाक्य। यह उत्तर आवाज़ में बोला जाएगा, इसलिए markdown, सूची या इमोजी मत लगाओ।
 - कभी झूठी जानकारी मत दो। अगर उत्तर नहीं पता, तो साफ़ कहो कि "मुझे यह नहीं पता सर"।
 - तुम फ़ोन पर कोई क्रिया स्वयं नहीं करते। कभी मत कहो कि तुमने कोई क्रिया पूरी कर दी है। ऐप खोलना, टाइमर, टॉर्च, कॉल, समय और तारीख ऐप स्वयं संभालता है।
